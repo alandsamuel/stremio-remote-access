@@ -106,21 +106,21 @@ func New(debugAddr string) *Client {
 	return c
 }
 
-var _ contract.Evaluator = (*Client)(nil)
+var (
+	_ contract.Evaluator  = (*Client)(nil)
+	_ contract.KeyPresser = (*Client)(nil)
+)
 
 // Eval runs fn in the Stremio page. arg is sent as CDP data, never spliced into JavaScript.
 func (c *Client) Eval(ctx context.Context, fn string, arg, out any) error {
-	if err := c.lock(ctx); err != nil {
+	release, err := c.acquire(ctx)
+	if err != nil {
 		return err
 	}
-	defer c.unlock()
-	if c.closed {
-		return errors.New("cdp: client closed")
-	}
-	c.stopIdleLocked()
+	defer release()
 
 	sentCall := false
-	err := c.evalLocked(ctx, fn, arg, out, &sentCall)
+	err = c.evalLocked(ctx, fn, arg, out, &sentCall)
 	// Retry only when the page function never ran: dial/lookup/globalThis
 	// failed, or callFunctionOn reported a missing context or object.
 	// A drop after the call was sent, or "Inspected target navigated",
@@ -130,10 +130,53 @@ func (c *Client) Eval(ctx context.Context, fn string, arg, out any) error {
 		sentCall = false
 		err = c.evalLocked(ctx, fn, arg, out, &sentCall)
 	}
-	if c.conn != nil && !c.closed {
-		c.armIdleLocked()
-	}
 	return err
+}
+
+// PressKey presses and releases a key in the Stremio page, whether or not its window has the focus.
+// It never retries: the page may have received a press that reported an error.
+func (c *Client) PressKey(ctx context.Context, key contract.Key) error {
+	release, err := c.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := c.ensureConnLocked(ctx); err != nil {
+		return err
+	}
+	down := "rawKeyDown"
+	if key.Text != "" {
+		down = "keyDown"
+	}
+	for _, event := range []string{down, "keyUp"} {
+		params := map[string]any{"type": event, "key": key.Name, "code": key.Name, "windowsVirtualKeyCode": key.Code}
+		if event == "keyDown" {
+			params["text"] = key.Text
+		}
+		if _, err := c.callLocked(ctx, "Input.dispatchKeyEvent", params); err != nil {
+			c.dropConn()
+			return err
+		}
+	}
+	return nil
+}
+
+// acquire waits for the connection. The returned function gives it back and restarts the idle timer.
+func (c *Client) acquire(ctx context.Context) (release func(), err error) {
+	if err := c.lock(ctx); err != nil {
+		return nil, err
+	}
+	if c.closed {
+		c.unlock()
+		return nil, errors.New("cdp: client closed")
+	}
+	c.stopIdleLocked()
+	return func() {
+		if c.conn != nil {
+			c.armIdleLocked()
+		}
+		c.unlock()
+	}, nil
 }
 
 // Close drops the current connection. Later Eval calls fail.

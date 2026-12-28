@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -90,6 +92,8 @@ type fakeCDP struct {
 	dropAfterCall bool
 	jsException   bool
 	callErrors    []string
+	keyEvents     []string
+	rejectKeys    bool
 	closeSlow     bool
 }
 
@@ -168,6 +172,15 @@ func (f *fakeCDP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					"result": map[string]any{"type": "object", "objectId": "global-1"},
 				},
 			})
+		case "Input.dispatchKeyEvent":
+			f.mu.Lock()
+			f.keyEvents = append(f.keyEvents, fmt.Sprint(req.Params["type"], " ", req.Params["key"], " ", req.Params["windowsVirtualKeyCode"], " ", req.Params["text"]))
+			f.mu.Unlock()
+			reply := map[string]any{"id": req.ID, "result": map[string]any{}}
+			if f.rejectKeys {
+				reply = map[string]any{"id": req.ID, "error": map[string]any{"message": "rejected"}}
+			}
+			_ = wsjson.Write(ctx, conn, reply)
 		case "Runtime.callFunctionOn":
 			f.callCount.Add(1)
 			f.mu.Lock()
@@ -440,5 +453,46 @@ func TestLargeReply(t *testing.T) {
 	}
 	if out != big {
 		t.Fatalf("large reply truncated: %d bytes", len(out))
+	}
+}
+
+func TestPressKeySendsDownAndUpOnce(t *testing.T) {
+	f, c, _ := newFakeCDP(t, nil)
+	if err := c.PressKey(context.Background(), contract.Key{Name: "ArrowUp", Code: 38}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PressKey(context.Background(), contract.Key{Name: "Enter", Code: 13, Text: "\r"}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := []string{"rawKeyDown ArrowUp 38 <nil>", "keyUp ArrowUp 38 <nil>", "keyDown Enter 13 \r", "keyUp Enter 13 <nil>"}
+	if !slices.Equal(f.keyEvents, want) {
+		t.Fatalf("events %q", f.keyEvents)
+	}
+}
+
+func TestPressKeyAfterClose(t *testing.T) {
+	_, c, _ := newFakeCDP(t, nil)
+	_ = c.Close()
+	if err := c.PressKey(context.Background(), contract.Key{Name: "Enter"}); err == nil {
+		t.Fatal("closed client accepted a key")
+	}
+}
+
+func TestPressKeyFailures(t *testing.T) {
+	f, c, _ := newFakeCDP(t, nil)
+	f.rejectKeys = true
+	if err := c.PressKey(context.Background(), contract.Key{Name: "Enter"}); err == nil || c.conn != nil {
+		t.Fatalf("got %v, connection kept: %v", err, c.conn != nil)
+	}
+	if len(f.keyEvents) != 1 {
+		t.Fatalf("a failed key was repeated: %q", f.keyEvents)
+	}
+
+	noPage := []map[string]any{{"type": "page", "url": "about:blank"}}
+	_, c, _ = newFakeCDP(t, noPage)
+	if err := c.PressKey(context.Background(), contract.Key{Name: "Enter"}); !errors.Is(err, contract.ErrUnavailable) {
+		t.Fatalf("got %v, want ErrUnavailable", err)
 	}
 }

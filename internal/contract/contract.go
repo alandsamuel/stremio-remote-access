@@ -23,6 +23,18 @@ type Evaluator interface {
 	Eval(ctx context.Context, fn string, arg, out any) error
 }
 
+// Key is one keyboard key as Chrome describes it. Text is what the key types, if anything.
+type Key struct {
+	Name string
+	Code int
+	Text string
+}
+
+// KeyPresser sends real key events to the Stremio page, so the app's own keyboard navigation does the work.
+type KeyPresser interface {
+	PressKey(ctx context.Context, key Key) error
+}
+
 type TrackSource string
 
 const (
@@ -136,6 +148,12 @@ type Library interface {
 	PlayStream(ctx context.Context, videoID, streamKey string) error
 	PlayEpisode(ctx context.Context, videoID string) (PlayResult, error)
 	Step(ctx context.Context, delta int) (PlayResult, error) // -1 previous, +1 next
+}
+
+// Navigator moves the highlight in the Stremio window.
+// Keys: up, down, left, right, enter, back, home.
+type Navigator interface {
+	Press(ctx context.Context, key string) error
 }
 
 type Device struct {
