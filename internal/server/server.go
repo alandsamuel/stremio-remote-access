@@ -46,6 +46,7 @@ func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, p
 	mux.HandleFunc("POST /api/key", h.requireDevice(h.key))
 	mux.HandleFunc("GET /api/search", h.requireDevice(h.search))
 	mux.HandleFunc("GET /api/title", h.requireDevice(h.title))
+	mux.HandleFunc("POST /api/trailer", h.requireDevice(h.trailer))
 	mux.HandleFunc("GET /api/episodes", h.requireDevice(h.episodes))
 	mux.HandleFunc("GET /api/streams", h.requireDevice(h.streams))
 	mux.HandleFunc("POST /api/play", h.requireDevice(h.play))
@@ -129,6 +130,18 @@ func (h *phone) title(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, title)
+}
+
+func (h *phone) trailer(w http.ResponseWriter, r *http.Request) {
+	var title contract.TitleRef
+	if !decodeJSON(w, r, &title) {
+		return
+	}
+	if err := h.library.PlayTrailer(r.Context(), title); err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeNoContent(w)
 }
 
 func titleRef(r *http.Request) contract.TitleRef {

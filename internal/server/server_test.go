@@ -393,6 +393,7 @@ func TestErrorMapping(t *testing.T) {
 			assertError(t, doPhone(phone, http.MethodPost, "/api/command", "good-token", jsonBody(contract.Command{Name: "pause", Value: json.RawMessage("true")})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/key", "good-token", jsonBody(contract.KeyRequest{Key: "up"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/search?q=x", "good-token", nil), tc.status, tc.msg)
+			assertError(t, doPhone(phone, http.MethodPost, "/api/trailer", "good-token", jsonBody(contract.TitleRef{Type: "movie", ID: "tt1"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/title?type=movie&id=tt1", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/episodes", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/streams?video=v1", "good-token", nil), tc.status, tc.msg)
@@ -444,6 +445,18 @@ func TestBrowsingRoutes(t *testing.T) {
 	rec = doPhone(handler, http.MethodPost, "/api/play", "good-token", jsonBody(contract.PlayRequest{Title: ref, VideoID: "v1"}))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("play without a stream: %d", rec.Code)
+	}
+
+	library.lastTitle = contract.TitleRef{}
+	rec = doPhone(handler, http.MethodPost, "/api/trailer", "good-token", jsonBody(ref))
+	if rec.Code != http.StatusNoContent || library.lastTitle != ref {
+		t.Fatalf("trailer: %d %+v", rec.Code, library.lastTitle)
+	}
+	if rec := doPhone(handler, http.MethodPost, "/api/trailer", "", jsonBody(ref)); rec.Code != http.StatusUnauthorized {
+		t.Errorf("trailer without a token: %d", rec.Code)
+	}
+	if rec := doPhone(handler, http.MethodPost, "/api/trailer", "good-token", strings.NewReader("[]")); rec.Code != http.StatusBadRequest {
+		t.Errorf("malformed trailer: %d", rec.Code)
 	}
 
 	rec = doPhone(handler, http.MethodPost, "/api/key", "good-token", jsonBody(contract.KeyRequest{Key: "down"}))

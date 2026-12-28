@@ -80,7 +80,8 @@ func TestEvaluatorErrorIsKept(t *testing.T) {
 	_, stepErr := s.Step(t.Context(), 1)
 	_, searchErr := s.Search(t.Context(), "x")
 	_, titleErr := s.Title(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})
-	for _, err := range []error{stepErr, searchErr, titleErr} {
+	trailerErr := s.PlayTrailer(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})
+	for _, err := range []error{stepErr, searchErr, titleErr, trailerErr} {
 		if !errors.Is(err, contract.ErrUnavailable) {
 			t.Errorf("got %v", err)
 		}
@@ -94,7 +95,7 @@ func TestEmptyReplyIsUnsupported(t *testing.T) {
 	_, playErr := s.PlayEpisode(t.Context(), "v2")
 	_, searchErr := s.Search(t.Context(), "x")
 	_, titleErr := s.Title(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})
-	for _, err := range []error{searchErr, titleErr, episodesErr, streamsErr, playErr, s.PlayStream(t.Context(), playing, "v2", "k")} {
+	for _, err := range []error{searchErr, titleErr, episodesErr, streamsErr, playErr, s.PlayStream(t.Context(), playing, "v2", "k"), s.PlayTrailer(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})} {
 		if !errors.Is(err, contract.ErrUnsupported) {
 			t.Errorf("got %v", err)
 		}
@@ -112,7 +113,7 @@ func TestInvalidInputNeverReachesThePage(t *testing.T) {
 	_, playErr := s.PlayEpisode(t.Context(), "")
 	_, stepZero := s.Step(t.Context(), 0)
 	_, stepTwo := s.Step(t.Context(), 2)
-	for _, err := range []error{streamsErr, halfTitle, noTitle, noQuery, longQuery, playErr, stepZero, stepTwo, s.PlayStream(t.Context(), playing, "v2", ""), s.PlayStream(t.Context(), playing, "", "k"), s.PlayStream(t.Context(), contract.TitleRef{Type: "movie"}, "v2", "k")} {
+	for _, err := range []error{s.PlayTrailer(t.Context(), playing), streamsErr, halfTitle, noTitle, noQuery, longQuery, playErr, stepZero, stepTwo, s.PlayStream(t.Context(), playing, "v2", ""), s.PlayStream(t.Context(), playing, "", "k"), s.PlayStream(t.Context(), contract.TitleRef{Type: "movie"}, "v2", "k")} {
 		if !errors.Is(err, contract.ErrInvalid) {
 			t.Errorf("got %v", err)
 		}
@@ -259,7 +260,8 @@ func TestTitleIsPassedToThePage(t *testing.T) {
 	title, titleErr := s.Title(t.Context(), ref)
 	_, streamsErr := s.Streams(t.Context(), ref, "v1")
 	playErr := s.PlayStream(t.Context(), ref, "v1", "k")
-	if err := errors.Join(titleErr, streamsErr, playErr); err != nil {
+	trailerErr := s.PlayTrailer(t.Context(), ref) // repeats the last reply
+	if err := errors.Join(titleErr, streamsErr, playErr, trailerErr); err != nil {
 		t.Fatal(err)
 	}
 	if title.Name != "Show" || title.Poster != "" {

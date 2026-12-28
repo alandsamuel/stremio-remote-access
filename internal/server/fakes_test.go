@@ -54,6 +54,11 @@ func (f *fakeLibrary) Title(_ context.Context, title contract.TitleRef) (contrac
 	return f.title, f.browseErr
 }
 
+func (f *fakeLibrary) PlayTrailer(_ context.Context, title contract.TitleRef) error {
+	f.lastTitle = title
+	return f.browseErr
+}
+
 func (f *fakeLibrary) Episodes(context.Context) (contract.Series, error) {
 	return f.series, f.seriesErr
 }

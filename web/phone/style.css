@@ -527,6 +527,12 @@ input[type='range'] {
   font-size: 1.2rem;
 }
 
+.trailer-btn {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0;
+}
+
 #title-details .season-block {
   margin-top: 0.5rem;
 }

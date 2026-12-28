@@ -307,3 +307,21 @@ test('title: the playing title keeps its continuity marks', async () => {
   const { list } = await page.call({ op: 'streams', title: { type: 'series', id: 'tt0000001' }, videoId: E2 });
   assert.equal(list.addons[0].streams[1].continues, true);
 });
+
+test('trailer: plays the first one with a player link, only for the open title', async () => {
+  const trailers = [{ deepLinks: { player: null } }, { deepLinks: { player: '#/player/FAKE-TRAILER' } }];
+  const withTrailers = (trailerStreams) => openTitle({ type: 'Ready', content: { id: 'tt9', name: 'Film', videos: [], trailerStreams } });
+  const [reply, page] = await withTrailers(trailers);
+  assert.equal(reply.title.hasTrailer, true);
+  assert.doesNotMatch(JSON.stringify(reply), /FAKE/);
+  assert.deepEqual(await page.call({ op: 'playTrailer', title: { type: 'movie', id: 'other' } }), { error: 'notFound' });
+  assert.equal(page.location.hash, HOME);
+  assert.deepEqual(await page.call({ op: 'playTrailer', title: MOVIE }), { status: 'started' });
+  assert.equal(page.location.hash, '#/player/FAKE-TRAILER');
+
+  for (const none of [undefined, [], [{ deepLinks: { player: 'https://evil.example' } }]]) {
+    const [empty, other] = await withTrailers(none);
+    assert.equal(empty.title.hasTrailer, false);
+    assert.deepEqual(await other.call({ op: 'playTrailer', title: MOVIE }), { error: 'notFound' });
+  }
+});

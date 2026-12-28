@@ -28,6 +28,7 @@ type operation string
 const (
 	opSearch      operation = "search"
 	opTitle       operation = "title"
+	opPlayTrailer operation = "playTrailer"
 	opEpisodes    operation = "episodes"
 	opStreams     operation = "streams"
 	opPlayStream  operation = "playStream"
@@ -116,6 +117,21 @@ func (s *Service) Title(ctx context.Context, title contract.TitleRef) (contract.
 	}
 	r.Title.Poster = publicPoster(r.Title.Poster)
 	return *r.Title, nil
+}
+
+// PlayTrailer returns ErrNotFound when the title has no trailer or is no longer open in the app.
+func (s *Service) PlayTrailer(ctx context.Context, title contract.TitleRef) error {
+	if title.Type == "" || title.ID == "" {
+		return fmt.Errorf("%w: title is incomplete", contract.ErrInvalid)
+	}
+	r, err := s.call(ctx, request{Op: opPlayTrailer, Title: &title})
+	if err != nil {
+		return err
+	}
+	if r.Status != string(contract.PlayStarted) {
+		return unexpectedReply(opPlayTrailer)
+	}
+	return nil
 }
 
 // publicPoster returns the link without its query, or "" when the host is not a known public one.

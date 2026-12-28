@@ -120,6 +120,8 @@ async (request) => {
     return path?.id === id && path.type === type ? details : null;
   };
 
+  const trailerLink = (meta) => (meta.trailerStreams ?? []).map(playerLink).find(Boolean) ?? null;
+
   // ponytail: titles whose videos have no season and episode, such as channels, show nothing to play.
   const openTitle = async (player, title) => {
     let details = await readTitle(title);
@@ -141,9 +143,18 @@ async (request) => {
         year: meta.releaseInfo || '',
         poster: meta.poster || '',
         videoId: episodes.length ? '' : meta.behaviorHints?.defaultVideoId || (meta.videos?.length ? '' : meta.id),
+        hasTrailer: trailerLink(meta) !== null,
         episodes: listEpisodeInfo(episodes, player?.videoId),
       },
     };
+  };
+
+  const playTrailer = async (title) => {
+    const content = (await readTitle(title))?.metaItem?.content;
+    const link = content?.type === 'Ready' ? trailerLink(content.content) : null;
+    if (!link) return { error: 'notFound' };
+    location.hash = link;
+    return { status: 'started' };
   };
 
   // The streams functions below take what is playing, or for another title a stand-in without a playing stream.
@@ -263,6 +274,7 @@ async (request) => {
 
   try {
     if (request.op === 'search') return await search(request.query);
+    if (request.op === 'playTrailer') return await playTrailer(request.title);
     const playing = await readPlayer();
     if (request.op === 'title') return await openTitle(playing, request.title);
     const player = contextFor(playing, request.title);

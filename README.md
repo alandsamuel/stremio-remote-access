@@ -4,7 +4,7 @@ Control Stremio on a Windows PC from a phone browser on the same network. One sm
 
 - Play, pause, seek, volume, mute, fullscreen
 - Previous, next and episode list, with streams from every installed addon
-- Search every installed addon and play a movie or episode from the phone
+- Search every installed addon and play a movie, episode or trailer from the phone
 - Navigate the Stremio window with a d-pad, like a TV remote
 - Audio and subtitle selection
 - Phones pair once with a QR code or PIN, and can be removed on the PC

@@ -178,6 +178,7 @@ type Title struct {
 	Year        string    `json:"year"`
 	Poster      string    `json:"poster"`
 	VideoID     string    `json:"videoId"`
+	HasTrailer  bool      `json:"hasTrailer"`
 	Episodes    []Episode `json:"episodes"`
 }
 
@@ -196,6 +197,7 @@ type PlayResult struct {
 type Library interface {
 	Search(ctx context.Context, query string) (SearchResults, error)
 	Title(ctx context.Context, title TitleRef) (Title, error)
+	PlayTrailer(ctx context.Context, title TitleRef) error // title must be the one last opened
 	Episodes(ctx context.Context) (Series, error)
 	Streams(ctx context.Context, title TitleRef, videoID string) (StreamList, error)
 	PlayStream(ctx context.Context, title TitleRef, videoID, streamKey string) error

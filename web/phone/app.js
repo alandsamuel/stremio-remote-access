@@ -284,7 +284,7 @@ function renderNav() {
 }
 
 function renderState(state) {
-  els.nowTitle.textContent = state.title || 'Nothing playing';
+  els.nowTitle.textContent = state.title || (state.active ? 'Playing' : 'Nothing playing');
   const status = state.buffering ? 'Buffering…' : state.active ? '' : 'Idle';
   els.playMeta.textContent = [episodeTag(state.season, state.episode), status]
     .filter(Boolean)
@@ -292,6 +292,8 @@ function renderState(state) {
 
   els.idleHint.classList.toggle('hidden', state.active);
   for (const control of playerControls) control.disabled = !state.active;
+  // A trailer has no episodes, and no other streams to choose from.
+  els.btnEpisodes.disabled = els.btnStreams.disabled = !state.videoId;
   els.seekSlider.disabled = !(state.active && state.duration > 0);
   if (!seekHeld()) {
     els.seekSlider.max = String(Math.max(1, Math.floor(state.duration)));
@@ -454,11 +456,14 @@ function renderTitle(ref, title) {
     const play = button('primary-btn', () => chooseStream(title.videoId));
     play.textContent = 'Choose a stream';
     parts.push(play);
-  } else if (title.episodes.length) {
-    parts.push(...seasonBlocks(title.episodes, chooseStream));
-  } else {
-    parts.push(element('p', 'addon-status', 'Nothing to play here.'));
   }
+  if (title.hasTrailer) {
+    const trailer = button('chip-btn trailer-btn', () => playTrailer(ref));
+    trailer.textContent = 'Play trailer';
+    parts.push(trailer);
+  }
+  parts.push(...seasonBlocks(title.episodes, chooseStream));
+  if (parts.length === 2) parts.push(element('p', 'addon-status', 'Nothing to play here.'));
   els.titleDetails.replaceChildren(...parts);
 }
 
@@ -496,6 +501,9 @@ const playEpisode = (videoId) =>
 
 const playStream = (title, videoId, streamKey) =>
   whileStarting(async () => finishStart(await api('/api/play', { title, videoId, streamKey })));
+
+const playTrailer = ({ type, id }) =>
+  whileStarting(async () => finishStart(await api('/api/trailer', { type, id })));
 
 const step = (delta) => whileStarting(async () => finishStart(await api('/api/step', { delta })));
 
