@@ -4,6 +4,8 @@ Control Stremio on a Windows PC from a phone browser on the same network. One sm
 
 - Play, pause, seek, volume, mute, fullscreen
 - Previous, next and episode list, with streams from every installed addon
+- Search every installed addon and play a movie or episode from the phone
+- Navigate the Stremio window with a d-pad, like a TV remote
 - Audio and subtitle selection
 - Phones pair once with a QR code or PIN, and can be removed on the PC
 
@@ -25,6 +27,8 @@ Always open Stremio this way. If Stremio was opened normally, the dashboard asks
 
 Press Ctrl+C in its window to stop the remote. Stremio stays open.
 
+On the phone, **Playing** controls the video, **Navigate** is the d-pad and **Search** finds something to play. While a video is open, the d-pad arrows do what the arrow keys do in Stremio's player.
+
 ## Settings
 
 `%AppData%\stremio-remote\config.json` holds the ports, the path to Stremio and the paired phones. Restart the remote after changing it.
@@ -43,7 +47,8 @@ stremio-remote.exe -host 192.168.1.20
 
 ## Limits
 
-- Stremio updates its own interface. An update can break episodes, streams or track selection until this program is adapted.
+- Stremio updates its own interface. An update can break search, episodes, streams, navigation or track selection until this program is adapted.
+- Posters come straight from public image hosts, so the phone needs internet access to show them. Posters from other hosts are left out, because such links can contain private keys.
 - Stremio keeps one resume position per series, so returning to an earlier episode starts it from the beginning.
 
 ## Test
