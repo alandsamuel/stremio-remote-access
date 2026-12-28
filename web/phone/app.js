@@ -549,30 +549,41 @@ function episodeButton(ep, onPick) {
 // --- Streams ---
 
 /** title is empty for the playing title. */
-const openStreams = (videoId, title) =>
-  openList(
+const openStreams = (videoId, title) => {
+  els.streamAddons.replaceChildren(); // dropdowns opened for the previous video must not carry over
+  return openList(
     'streams',
     () => api(`/api/streams?${new URLSearchParams({ ...title, video: videoId })}`),
     (list) => renderStreams(list, title),
   );
+};
 
 function renderStreams({ videoId, loading, addons }, title) {
   const play = (key) => playStream(title, videoId, key);
-  const blocks = (addons ?? []).map((addon) => {
-    const block = element('div', 'addon-block');
-    block.append(element('h2', 'addon-name', addon.addon), ...addonContent(addon, play));
-    return block;
-  });
+  const blocks = (addons ?? []).map((addon, index) =>
+    addon.streams?.length
+      ? streamDropdown(addon, index, play)
+      : element('p', 'addon-status', `${addon.addon}: ${NO_STREAMS[addon.status]}`),
+  );
   if (loading) blocks.unshift(element('p', 'addon-status', 'Loading streams from addons…'));
   else if (!blocks.length) blocks.push(element('p', 'addon-status', 'No addon offers streams for this video.'));
   els.streamAddons.replaceChildren(...blocks);
 }
 
-function addonContent(addon, play) {
-  if (addon.status === 'loading') return [element('p', 'addon-status', 'Loading…')];
-  if (addon.status === 'error') return [element('p', 'addon-status', 'This addon failed.')];
-  if (!addon.streams?.length) return [element('p', 'addon-status', 'No streams.')];
-  return addon.streams.map((stream) => streamButton(stream, play));
+const NO_STREAMS = { loading: 'loading…', error: 'failed', ready: 'no streams' };
+
+/** One addon's streams, closed unless it holds the stream the user most likely wants. */
+function streamDropdown(addon, index, play) {
+  const id = `addon-${index}`;
+  const shown = $(id);
+  const block = element('details', 'addon-block');
+  block.id = id;
+  block.name = 'stream-addon'; // the browser keeps only one of a name open
+  block.open = shown ? shown.open : addon.streams.some((s) => s.continues || s.lastUsed);
+  const summary = element('summary', 'addon-summary', addon.addon);
+  summary.append(element('span', 'addon-count', String(addon.streams.length)));
+  block.append(summary, ...addon.streams.map((stream) => streamButton(stream, play)));
+  return block;
 }
 
 function streamButton(stream, play) {

@@ -284,7 +284,28 @@ body {
 }
 
 .addon-block {
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.addon-summary {
+  min-height: var(--touch);
+  align-content: center;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #333;
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.addon-block[open] .addon-summary {
+  margin-bottom: 0.5rem;
+}
+
+.addon-count {
+  float: right;
+  margin-left: 0.75rem;
+  color: var(--muted);
 }
 
 .addon-name {
