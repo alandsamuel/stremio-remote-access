@@ -1,0 +1,55 @@
+# Stremio Remote
+
+Control Stremio on a Windows PC from a phone browser on the same network. One small Go program: no Node.js, no app to install on the phone.
+
+- Play, pause, seek, volume, mute, fullscreen
+- Previous, next and episode list, with streams from every installed addon
+- Audio and subtitle selection
+- Phones pair once with a QR code or PIN, and can be removed on the PC
+
+## Build
+
+Needs Go 1.27 or later.
+
+```
+go build -ldflags "-s -w" -o stremio-remote.exe ./cmd/stremio-remote
+```
+
+## Use
+
+1. Close Stremio, then start `stremio-remote.exe`. It opens Stremio with remote control enabled.
+2. Allow it on **private networks** if Windows Firewall asks.
+3. On the PC, open <http://127.0.0.1:8091> and scan the QR code, or open the link on the phone and type the PIN.
+
+Always open Stremio this way. If Stremio was opened normally, the dashboard asks you to close it. If the remote is already running, starting it again only opens Stremio.
+
+Press Ctrl+C in its window to stop the remote. Stremio stays open.
+
+## Settings
+
+`%AppData%\stremio-remote\config.json` holds the ports, the path to Stremio and the paired phones. Restart the remote after changing it.
+
+If the link shows the wrong address, for example because of a VPN, set it yourself:
+
+```
+stremio-remote.exe -host 192.168.1.20
+```
+
+## Security
+
+- Use it only on a network you trust. Traffic is plain HTTP, so someone on the same Wi-Fi could capture a phone's access token. Do not forward port 8090 to the internet.
+- The dashboard (8091) and Stremio's debug port (9222) accept connections from this PC only. While Stremio is open this way, any program on this PC can control its page through the debug port.
+- Only a hash of each phone's token is stored. Removing a phone takes effect at once.
+
+## Limits
+
+- Stremio updates its own interface. An update can break episodes, streams or track selection until this program is adapted.
+- Stremio keeps one resume position per series, so returning to an earlier episode starts it from the beginning.
+
+## Test
+
+```
+go vet ./...
+go test ./...
+node --test "internal/**/*.test.js" "web/**/*.test.mjs"
+```
