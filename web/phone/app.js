@@ -4,16 +4,23 @@ import {
   formatTime,
   formatTrackName,
   groupEpisodesBySeason,
+  firstOpenSeason,
   mapApiError,
   parsePairFromHash,
 } from './logic.js';
 
 const TOKEN_KEY = 'stremio-remote-token';
 const POLL_MS = 1000;
+const KEY_REPEAT_DELAY_MS = 400;
+const KEY_REPEAT_MS = 100;
 
 const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @typedef {'pair'|'play'|'episodes'|'streams'|'tracks'} ViewId */
+/** @typedef {'pair'|'play'|'remote'|'search'|'title'|'episodes'|'streams'|'tracks'} ViewId */
+
+/** Views reached from the tab bar. The others are opened from them and have a back button. */
+const TAB_VIEWS = ['play', 'remote', 'search'];
 
 const els = {
   banner: $('banner'),
@@ -24,13 +31,18 @@ const els = {
   views: {
     pair: $('view-pair'),
     play: $('view-play'),
+    remote: $('view-remote'),
+    search: $('view-search'),
+    title: $('view-title'),
     episodes: $('view-episodes'),
     streams: $('view-streams'),
     tracks: $('view-tracks'),
   },
+  tabs: $('tabs'),
   pairForm: $('pair-form'),
   pairPin: $('pair-pin'),
   pairName: $('pair-name'),
+  idleHint: $('idle-hint'),
   playMeta: $('play-meta'),
   timePos: $('time-pos'),
   timeDur: $('time-dur'),
@@ -47,6 +59,11 @@ const els = {
   volumeSlider: $('volume-slider'),
   btnMute: $('btn-mute'),
   btnFullscreen: $('btn-fullscreen'),
+  dpad: $('dpad'),
+  searchForm: $('search-form'),
+  searchText: $('search-text'),
+  searchResults: $('search-results'),
+  titleDetails: $('title-details'),
   episodeGroups: $('episode-groups'),
   streamAddons: $('stream-addons'),
   tracksHint: $('tracks-hint'),
@@ -81,10 +98,10 @@ let nav = { hasPrev: false, hasNext: false };
 let navVideoId = null;
 let navLoading = false;
 
-let streamList = null;
-let streamsVideoId = '';
-let streamPollTimer = null;
-let streamsLoading = false;
+/** What each list view shows, and whether more of it is still arriving. */
+const jobs = {};
+let jobTimer = null;
+let jobRunning = false;
 
 /** @type {'audio'|'subtitles'} */
 let trackMode = 'audio';
@@ -117,7 +134,7 @@ async function attempt(action) {
 }
 
 function showView(id, push = true) {
-  if (id === 'play') stack.length = 0;
+  if (TAB_VIEWS.includes(id)) stack.length = 0;
   else if (push && view !== id) stack.push(view);
   view = id;
   for (const [key, el] of Object.entries(els.views)) {
@@ -126,15 +143,24 @@ function showView(id, push = true) {
   const onPlay = id === 'play';
   els.screenTitle.classList.toggle('hidden', onPlay);
   els.nowTitle.classList.toggle('hidden', !onPlay);
-  els.btnBack.classList.toggle('hidden', id === 'pair' || onPlay);
+  els.btnBack.classList.toggle('hidden', id === 'pair' || TAB_VIEWS.includes(id));
+  els.tabs.classList.toggle('hidden', id === 'pair');
+  const tab = TAB_VIEWS.includes(id) ? id : stack[0];
+  for (const btn of els.tabs.children) {
+    if (btn.dataset.view === tab) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  }
   els.screenTitle.textContent = {
     pair: 'Stremio Remote',
     play: '',
+    remote: 'Navigate Stremio',
+    search: 'Search',
+    title: 'Details',
     episodes: 'Episodes',
     streams: 'Streams',
     tracks: trackMode === 'audio' ? 'Audio' : 'Subtitles',
   }[id];
-  startStreamPoll();
+  startJobPoll();
 }
 
 function goPair() {
@@ -203,13 +229,13 @@ function startPolling() {
   if (pollTimer || document.hidden || !token) return;
   pollTimer = setInterval(tickState, POLL_MS);
   tickState();
-  startStreamPoll();
+  startJobPoll();
 }
 
 function stopPolling() {
   clearInterval(pollTimer);
   pollTimer = null;
-  stopStreamPoll();
+  stopJobPoll();
 }
 
 /** One request at a time: a slow PC must not collect a queue of polls. */
@@ -264,6 +290,7 @@ function renderState(state) {
     .filter(Boolean)
     .join(' · ');
 
+  els.idleHint.classList.toggle('hidden', state.active);
   for (const control of playerControls) control.disabled = !state.active;
   els.seekSlider.disabled = !(state.active && state.duration > 0);
   if (!seekHeld()) {
@@ -277,13 +304,162 @@ function renderState(state) {
   els.btnMute.setAttribute('aria-pressed', String(state.muted));
   els.btnFullscreen.setAttribute('aria-pressed', String(state.fullscreen));
   // U+FE0E asks for the plain symbol instead of a coloured emoji.
-  els.btnPlay.textContent = state.paused ? '▶\uFE0E' : '⏸\uFE0E';
-  els.btnPlay.setAttribute('aria-label', state.paused ? 'Play' : 'Pause');
+  const showPlay = state.paused || !state.active;
+  els.btnPlay.textContent = showPlay ? '▶\uFE0E' : '⏸\uFE0E';
+  els.btnPlay.setAttribute('aria-label', showPlay ? 'Play' : 'Pause');
 }
 
 function showSeekPosition(seconds) {
   els.timePos.textContent = formatTime(seconds);
   els.seekSlider.setAttribute('aria-valuetext', formatTime(seconds));
+}
+
+// --- Lists that arrive in parts ---
+
+/** Opens a view with fetched data and keeps asking while the data says it is still loading. */
+async function openList(id, fetchData, render) {
+  const job = { fetchData, render, shown: '', loading: true };
+  jobs[id] = job;
+  await runJob(id, job);
+  if (jobs[id] === job) showView(id);
+}
+
+async function runJob(id, job) {
+  const data = await job.fetchData();
+  if (jobs[id] !== job) return;
+  job.loading = Boolean(data.loading);
+  // Redrawing unchanged data would lose a tap that is in progress.
+  const text = JSON.stringify(data);
+  if (text === job.shown) return;
+  job.shown = text;
+  job.render(data);
+}
+
+function startJobPoll() {
+  stopJobPoll();
+  if (jobs[view]?.loading && !document.hidden) jobTimer = setInterval(tickJob, POLL_MS);
+}
+
+function stopJobPoll() {
+  clearInterval(jobTimer);
+  jobTimer = null;
+}
+
+async function tickJob() {
+  if (jobRunning) return;
+  const id = view;
+  const job = jobs[id];
+  if (!job?.loading) {
+    stopJobPoll();
+    return;
+  }
+  jobRunning = true;
+  await attempt(() => runJob(id, job));
+  jobRunning = false;
+}
+
+// --- Navigating Stremio ---
+
+let lastPress = Promise.resolve();
+
+/** Sends keys one after another, so quick taps arrive in order. */
+function press(key) {
+  lastPress = lastPress.then(() => attempt(() => api('/api/key', { key })));
+  return lastPress;
+}
+
+/** A held arrow repeats, like a key on a real keyboard. */
+function bindKey(btn) {
+  const { key } = btn.dataset;
+  let hold = 0;
+  const release = () => {
+    hold = 0;
+  };
+  btn.addEventListener('pointerdown', async (event) => {
+    if (event.button !== 0) return;
+    const thisHold = event.timeStamp;
+    hold = thisHold;
+    await press(key);
+    if (!('repeat' in btn.dataset)) return;
+    await sleep(KEY_REPEAT_DELAY_MS);
+    while (hold === thisHold && !document.hidden) {
+      await press(key);
+      await sleep(KEY_REPEAT_MS);
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(type, release);
+  btn.addEventListener('contextmenu', (event) => event.preventDefault());
+  // Keyboards and screen readers click without a pointer.
+  btn.addEventListener('click', (event) => {
+    if (event.detail === 0) press(key);
+  });
+}
+
+// --- Search ---
+
+const search = (query) =>
+  openList('search', () => api(`/api/search?${new URLSearchParams({ q: query })}`), renderResults);
+
+function renderResults({ loading, groups }) {
+  const blocks = groups.filter((group) => group.items.length).map((group) => {
+    const block = element('section', 'result-group');
+    block.append(
+      element('h2', 'addon-name', `${group.name} · ${group.type} · ${group.addon}`),
+      ...group.items.map(resultButton),
+    );
+    return block;
+  });
+  const failed = groups.filter((group) => group.status === 'error').length;
+  if (loading) blocks.unshift(element('p', 'addon-status', 'Searching…'));
+  else if (!blocks.length) blocks.push(element('p', 'addon-status', 'Nothing found.'));
+  if (failed) blocks.push(element('p', 'addon-status', `${failed} addon ${failed === 1 ? 'catalog' : 'catalogs'} did not answer.`));
+  els.searchResults.replaceChildren(...blocks);
+}
+
+function resultButton(item) {
+  const btn = button('result-btn', () => attempt(() => openTitle(item)));
+  const text = element('span', 'result-text');
+  text.append(element('span', 'result-name', item.name || item.id), element('span', 'result-year', item.year));
+  btn.append(poster(item.poster), text);
+  return btn;
+}
+
+function poster(url) {
+  if (!url) return element('span', 'poster');
+  const img = element('img', 'poster');
+  img.alt = '';
+  img.loading = 'lazy';
+  img.addEventListener('error', () => img.replaceWith(poster('')));
+  img.src = url;
+  return img;
+}
+
+const openTitle = ({ type, id }) =>
+  openList('title', () => api(`/api/title?${new URLSearchParams({ type, id })}`), (title) =>
+    renderTitle({ type, id }, title),
+  );
+
+function renderTitle(ref, title) {
+  if (title.loading) {
+    els.titleDetails.replaceChildren(element('p', 'addon-status', 'Loading…'));
+    return;
+  }
+  const head = element('div', 'title-head');
+  const text = element('div', 'result-text');
+  text.append(element('h2', 'title-name', title.name), element('p', 'result-year', title.year));
+  head.append(poster(title.poster), text);
+  const chooseStream = (videoId) => attempt(() => openStreams(videoId, ref));
+  const parts = [head, element('p', 'hint', title.description)];
+  if (title.videoId) {
+    const play = button('primary-btn', () => chooseStream(title.videoId));
+    play.textContent = 'Choose a stream';
+    parts.push(play);
+  } else if (title.episodes.length) {
+    parts.push(...seasonBlocks(title.episodes, chooseStream));
+  } else {
+    parts.push(element('p', 'addon-status', 'Nothing to play here.'));
+  }
+  els.titleDetails.replaceChildren(...parts);
 }
 
 // --- Starting a video ---
@@ -302,6 +478,7 @@ function setBusy(value) {
   els.busy.classList.toggle('hidden', !value);
   els.episodeGroups.inert = value;
   els.streamAddons.inert = value;
+  els.titleDetails.inert = value;
   renderNav();
 }
 
@@ -317,36 +494,40 @@ async function finishStart(result) {
 const playEpisode = (videoId) =>
   whileStarting(async () => finishStart(await api('/api/play', { videoId })));
 
-const playStream = (videoId, streamKey) =>
-  whileStarting(async () => finishStart(await api('/api/play', { videoId, streamKey })));
+const playStream = (title, videoId, streamKey) =>
+  whileStarting(async () => finishStart(await api('/api/play', { title, videoId, streamKey })));
 
 const step = (delta) => whileStarting(async () => finishStart(await api('/api/step', { delta })));
 
 // --- Episodes ---
 
 async function openEpisodes() {
-  renderEpisodes(await api('/api/episodes'));
+  const { episodes } = await api('/api/episodes');
+  els.episodeGroups.replaceChildren(
+    ...(episodes.length
+      ? seasonBlocks(episodes, playEpisode)
+      : [element('p', 'hint', 'No episode list for this title.')]),
+  );
   showView('episodes');
   els.episodeGroups.querySelector('.current')?.scrollIntoView({ block: 'center' });
 }
 
-function renderEpisodes(series) {
-  const episodes = series.episodes ?? [];
-  if (!episodes.length) {
-    els.episodeGroups.replaceChildren(element('p', 'hint', 'No episode list for this title.'));
-    return;
-  }
-  els.episodeGroups.replaceChildren(
-    ...groupEpisodesBySeason(episodes).map((group) => {
-      const block = element('div', 'season-block');
-      block.append(element('h2', 'season-title', group.title), ...group.episodes.map(episodeButton));
-      return block;
-    }),
-  );
+function seasonBlocks(episodes, onPick) {
+  const groups = groupEpisodesBySeason(episodes);
+  const open = firstOpenSeason(groups);
+  return groups.map((group) => {
+    const block = element('details', 'season-block');
+    block.open = group === open;
+    block.append(
+      element('summary', 'season-title', group.title),
+      ...group.episodes.map((ep) => episodeButton(ep, onPick)),
+    );
+    return block;
+  });
 }
 
-function episodeButton(ep) {
-  const btn = button('episode-btn', () => playEpisode(ep.id));
+function episodeButton(ep, onPick) {
+  const btn = button('episode-btn', () => onPick(ep.id));
   btn.disabled = ep.upcoming;
   if (ep.current) {
     btn.classList.add('current');
@@ -367,49 +548,19 @@ function episodeButton(ep) {
 
 // --- Streams ---
 
-async function openStreams(videoId) {
-  streamsVideoId = videoId;
-  streamList = null;
-  await loadStreams();
-  showView('streams');
-}
+/** title is empty for the playing title. */
+const openStreams = (videoId, title) =>
+  openList(
+    'streams',
+    () => api(`/api/streams?${new URLSearchParams({ ...title, video: videoId })}`),
+    (list) => renderStreams(list, title),
+  );
 
-async function loadStreams() {
-  const videoId = streamsVideoId;
-  const list = await api(`/api/streams?video=${encodeURIComponent(videoId)}`);
-  if (videoId !== streamsVideoId) return;
-  // Redrawing an unchanged list would lose a tap that is in progress.
-  if (JSON.stringify(list) !== JSON.stringify(streamList)) {
-    streamList = list;
-    renderStreams();
-  }
-}
-
-function startStreamPoll() {
-  stopStreamPoll();
-  if (view === 'streams' && streamList?.loading) {
-    streamPollTimer = setInterval(tickStreams, POLL_MS);
-  }
-}
-
-function stopStreamPoll() {
-  clearInterval(streamPollTimer);
-  streamPollTimer = null;
-}
-
-async function tickStreams() {
-  if (streamsLoading) return;
-  streamsLoading = true;
-  await attempt(loadStreams);
-  streamsLoading = false;
-  if (!streamList?.loading) stopStreamPoll();
-}
-
-function renderStreams() {
-  const { videoId, loading, addons } = streamList;
+function renderStreams({ videoId, loading, addons }, title) {
+  const play = (key) => playStream(title, videoId, key);
   const blocks = (addons ?? []).map((addon) => {
     const block = element('div', 'addon-block');
-    block.append(element('h2', 'addon-name', addon.addon), ...addonContent(videoId, addon));
+    block.append(element('h2', 'addon-name', addon.addon), ...addonContent(addon, play));
     return block;
   });
   if (loading) blocks.unshift(element('p', 'addon-status', 'Loading streams from addons…'));
@@ -417,15 +568,15 @@ function renderStreams() {
   els.streamAddons.replaceChildren(...blocks);
 }
 
-function addonContent(videoId, addon) {
+function addonContent(addon, play) {
   if (addon.status === 'loading') return [element('p', 'addon-status', 'Loading…')];
   if (addon.status === 'error') return [element('p', 'addon-status', 'This addon failed.')];
   if (!addon.streams?.length) return [element('p', 'addon-status', 'No streams.')];
-  return addon.streams.map((stream) => streamButton(videoId, stream));
+  return addon.streams.map((stream) => streamButton(stream, play));
 }
 
-function streamButton(videoId, stream) {
-  const btn = button('stream-btn', () => playStream(videoId, stream.key));
+function streamButton(stream, play) {
+  const btn = button('stream-btn', () => play(stream.key));
   const note = stream.continues ? 'Same source as now' : stream.lastUsed ? 'Last used' : '';
   if (note) {
     btn.classList.add('highlight');
@@ -531,6 +682,15 @@ els.btnEpisodes.addEventListener('click', () => attempt(openEpisodes));
 els.btnStreams.addEventListener('click', withState((s) => attempt(() => openStreams(s.videoId))));
 els.btnAudio.addEventListener('click', () => openTracks('audio'));
 els.btnSubs.addEventListener('click', () => openTracks('subtitles'));
+
+for (const btn of els.tabs.children) btn.addEventListener('click', () => showView(btn.dataset.view));
+for (const btn of els.dpad.querySelectorAll('button')) bindKey(btn);
+els.searchForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  els.searchText.blur(); // closes the on-screen keyboard
+  els.searchResults.replaceChildren(element('p', 'addon-status', 'Searching…'));
+  attempt(() => search(els.searchText.value));
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopPolling();

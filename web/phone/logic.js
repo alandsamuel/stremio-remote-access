@@ -65,6 +65,15 @@ export function groupEpisodesBySeason(episodes) {
   }));
 }
 
+/** The season to show first: the playing one, else the first with something new to watch. */
+export function firstOpenSeason(groups) {
+  return (
+    groups.find((group) => group.episodes.some((ep) => ep.current)) ??
+    groups.find((group) => group.episodes.some((ep) => !ep.watched && !ep.upcoming && ep.season !== 0)) ??
+    groups[0]
+  );
+}
+
 /** Pairing secret from "#pair=SECRET", or null. */
 export function parsePairFromHash(hash) {
   return new URLSearchParams(hash.replace(/^#/, '')).get('pair') || null;
@@ -72,7 +81,7 @@ export function parsePairFromHash(hash) {
 
 export function mapApiError(status, message) {
   if (status === 401) return 'Session expired. Pair this phone again.';
-  if (status === 404) return 'Not found. Is something playing in Stremio?';
+  if (status === 404) return 'Stremio does not have this right now.';
   if (status === 429) return 'Too many attempts. Wait a few minutes and try again.';
   if (status === 501) return 'Not supported by this Stremio version.';
   if (status === 503) return 'Stremio is not reachable. Check that it is running on the PC.';

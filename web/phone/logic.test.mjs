@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   clampSeek,
   episodeTag,
+  firstOpenSeason,
   formatLanguageName,
   formatTime,
   formatTrackName,
@@ -85,6 +86,18 @@ test('episodes are grouped by season in list order', () => {
     ],
   );
   assert.deepEqual(groupEpisodesBySeason([]), []);
+});
+
+test('the playing season opens first, then the first with something new', () => {
+  const season = (number, ...episodes) => ({ title: String(number), episodes: episodes.map((ep) => ({ season: number, ...ep })) });
+  const special = season(0, {});
+  const watched = season(1, { watched: true });
+  const fresh = season(2, { watched: true }, {});
+  const playing = season(3, { current: true });
+  const upcoming = season(4, { upcoming: true });
+  assert.equal(firstOpenSeason([special, watched, fresh, playing]), playing);
+  assert.equal(firstOpenSeason([special, watched, fresh]), fresh);
+  assert.equal(firstOpenSeason([watched, upcoming]), watched);
 });
 
 test('pairing secret from the link', () => {
