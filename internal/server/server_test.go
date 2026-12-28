@@ -29,7 +29,7 @@ func TestPhoneRoutesAndStatusCodes(t *testing.T) {
 		stepResult:  contract.PlayResult{Outcome: contract.PlayStarted, VideoID: "tt0000001:1:2"},
 	}
 	pair := newFakePairing()
-	handler := NewPhone(playback, library, pair, testAssets())
+	handler := NewPhone(playback, library, &fakeNavigator{}, pair, testAssets())
 
 	t.Run("GET / serves the phone page", func(t *testing.T) {
 		rec := doPhone(handler, http.MethodGet, "/", "", nil)
@@ -151,7 +151,7 @@ func TestPhoneTokenChecks(t *testing.T) {
 	t.Parallel()
 
 	pair := newFakePairing()
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, pair, testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, testAssets())
 
 	t.Run("missing token", func(t *testing.T) {
 		rec := doPhone(handler, http.MethodGet, "/api/state", "", nil)
@@ -179,7 +179,7 @@ func TestPhoneTokenChecks(t *testing.T) {
 func TestAdminRoutesMissingOnPhone(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	cases := []struct {
 		method string
 		path   string
@@ -200,7 +200,7 @@ func TestPhoneUsesRemoteAddrNotForwardedHeaders(t *testing.T) {
 	t.Parallel()
 
 	pair := newFakePairing()
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, pair, testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, testAssets())
 	req := httptest.NewRequest(http.MethodPost, "/api/pair", jsonBody(contract.PairRequest{Code: "123456", Name: "Pixel"}))
 	req.RemoteAddr = "192.168.0.44:54321"
 	req.Header.Set("X-Forwarded-For", "8.8.8.8")
@@ -219,7 +219,7 @@ func TestPhoneUsesRemoteAddrNotForwardedHeaders(t *testing.T) {
 func TestPhoneLANHostAllowed(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{state: contract.State{Title: "Pilot"}}, &fakeLibrary{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{state: contract.State{Title: "Pilot"}}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
 	req.Host = "192.168.0.10:8090"
 	req.Header.Set("Authorization", "Bearer good-token")
@@ -335,7 +335,7 @@ func TestDashboardWriteHeaderRequired(t *testing.T) {
 func TestOversizedBody(t *testing.T) {
 	t.Parallel()
 
-	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, newFakePairing(), testAssets())
+	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	long := strings.Repeat("a", maxBodyBytes)
 	pairBody := []byte(`{"code":"` + long + `","name":"Pixel"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/pair", bytes.NewReader(pairBody))
@@ -355,7 +355,7 @@ func TestOversizedBody(t *testing.T) {
 func TestUnknownJSONFieldsRejected(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	rec := doPhone(handler, http.MethodPost, "/api/pair", "", strings.NewReader(`{"code":"123456","name":"Pixel","extra":true}`))
 	assertError(t, rec, http.StatusBadRequest, contract.ErrInvalid.Error())
 }
@@ -380,17 +380,20 @@ func TestErrorMapping(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			playback := &fakePlayback{stateErr: tc.err, doErr: tc.err}
-			library := &fakeLibrary{seriesErr: tc.err, streamsErr: tc.err, playStreamErr: tc.err, playEpisodeErr: tc.err, stepErr: tc.err}
+			library := &fakeLibrary{seriesErr: tc.err, streamsErr: tc.err, playStreamErr: tc.err, playEpisodeErr: tc.err, stepErr: tc.err, browseErr: tc.err}
 			pair := newFakePairing()
 			pair.pairErr = tc.err
 			pair.newOfferErr = tc.err
 			pair.revokeErr = tc.err
-			phone := NewPhone(playback, library, pair, testAssets())
+			phone := NewPhone(playback, library, &fakeNavigator{err: tc.err}, pair, testAssets())
 			dash := NewDashboard(pair, func(context.Context) contract.Status { return contract.Status{} }, testAssets())
 
 			assertError(t, doPhone(phone, http.MethodPost, "/api/pair", "", jsonBody(contract.PairRequest{Code: "1", Name: "n"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/state", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/command", "good-token", jsonBody(contract.Command{Name: "pause", Value: json.RawMessage("true")})), tc.status, tc.msg)
+			assertError(t, doPhone(phone, http.MethodPost, "/api/key", "good-token", jsonBody(contract.KeyRequest{Key: "up"})), tc.status, tc.msg)
+			assertError(t, doPhone(phone, http.MethodGet, "/api/search?q=x", "good-token", nil), tc.status, tc.msg)
+			assertError(t, doPhone(phone, http.MethodGet, "/api/title?type=movie&id=tt1", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/episodes", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/streams?video=v1", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/play", "good-token", jsonBody(contract.PlayRequest{VideoID: "v1", StreamKey: "k"})), tc.status, tc.msg)
@@ -409,10 +412,62 @@ func TestErrorMapping(t *testing.T) {
 	}
 }
 
+func TestBrowsingRoutes(t *testing.T) {
+	t.Parallel()
+	ref := contract.TitleRef{Type: "series", ID: "kitsu:12"}
+	library := &fakeLibrary{
+		results: contract.SearchResults{Groups: []contract.SearchGroup{{Items: []contract.SearchItem{{TitleRef: ref, Name: "One Piece"}}}}},
+		title:   contract.Title{Name: "One Piece"},
+	}
+	nav := &fakeNavigator{}
+	handler := NewPhone(&fakePlayback{}, library, nav, newFakePairing(), testAssets())
+
+	rec := doPhone(handler, http.MethodGet, "/api/search?q=one+piece", "good-token", nil)
+	if rec.Code != http.StatusOK || library.lastQuery != "one piece" || !strings.Contains(rec.Body.String(), `"type":"series","id":"kitsu:12"`) {
+		t.Fatalf("search: %d %q %s", rec.Code, library.lastQuery, rec.Body)
+	}
+	rec = doPhone(handler, http.MethodGet, "/api/title?type=series&id=kitsu:12", "good-token", nil)
+	if rec.Code != http.StatusOK || library.lastTitle != ref {
+		t.Fatalf("title: %d %+v", rec.Code, library.lastTitle)
+	}
+
+	library.lastTitle = contract.TitleRef{}
+	doPhone(handler, http.MethodGet, "/api/streams?video=v1&type=series&id=kitsu:12", "good-token", nil)
+	if library.lastTitle != ref {
+		t.Fatalf("streams title: %+v", library.lastTitle)
+	}
+	library.lastTitle = contract.TitleRef{}
+	rec = doPhone(handler, http.MethodPost, "/api/play", "good-token", jsonBody(contract.PlayRequest{Title: ref, VideoID: "v1", StreamKey: "k"}))
+	if rec.Code != http.StatusNoContent || library.lastTitle != ref {
+		t.Fatalf("play: %d %+v", rec.Code, library.lastTitle)
+	}
+	rec = doPhone(handler, http.MethodPost, "/api/play", "good-token", jsonBody(contract.PlayRequest{Title: ref, VideoID: "v1"}))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("play without a stream: %d", rec.Code)
+	}
+
+	rec = doPhone(handler, http.MethodPost, "/api/key", "good-token", jsonBody(contract.KeyRequest{Key: "down"}))
+	if rec.Code != http.StatusNoContent || nav.lastKey != "down" {
+		t.Fatalf("key: %d %q", rec.Code, nav.lastKey)
+	}
+	for _, path := range []string{"/api/search?q=x", "/api/title?type=a&id=b"} {
+		if rec := doPhone(handler, http.MethodGet, path, "", nil); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s without a token: %d", path, rec.Code)
+		}
+	}
+	if rec := doPhone(handler, http.MethodPost, "/api/key", "good-token", strings.NewReader(`{"key":1}`)); rec.Code != http.StatusBadRequest {
+		t.Errorf("malformed key: %d", rec.Code)
+	}
+	nav.lastKey = ""
+	if rec := doPhone(handler, http.MethodPost, "/api/key", "", jsonBody(contract.KeyRequest{Key: "up"})); rec.Code != http.StatusUnauthorized || nav.lastKey != "" {
+		t.Errorf("key without a token: %d", rec.Code)
+	}
+}
+
 func TestSecurityHeadersAndNoCORS(t *testing.T) {
 	t.Parallel()
 
-	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, newFakePairing(), testAssets())
+	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	dash := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
 
 	page := doPhone(phone, http.MethodGet, "/", "", nil)
@@ -433,7 +488,7 @@ func TestSecurityHeadersAndNoCORS(t *testing.T) {
 func TestMissingStreamsVideoIsInvalid(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
 	rec := doPhone(handler, http.MethodGet, "/api/streams", "good-token", nil)
 	assertError(t, rec, http.StatusBadRequest, contract.ErrInvalid.Error())
 }
@@ -520,7 +575,9 @@ func assertAPIHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 
 func assertPageHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
+	// Known poster hosts are the only external source, and only for images.
 	csp := rec.Header().Get("Content-Security-Policy")
+	csp = strings.Replace(csp, "img-src 'self' https://"+strings.Join(contract.PosterHosts, " https://"), "img-src 'self'", 1)
 	if csp == "" {
 		t.Fatal("missing CSP")
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,8 @@ func (f *fakePage) Eval(ctx context.Context, fn string, arg, out any) error {
 	return json.Unmarshal([]byte(body), out)
 }
 
+var playing contract.TitleRef
+
 const (
 	loadingReply = `{"status":"loading","videoId":"v2"}`
 	startedReply = `{"status":"started","videoId":"v2"}`
@@ -51,7 +54,7 @@ func TestEpisodesDecodesSeries(t *testing.T) {
 
 func TestStreamsKeepsTextVerbatim(t *testing.T) {
 	page := &fakePage{t: t, replies: []string{`{"list":{"videoId":"v2","loading":true,"addons":[{"addon":"A","status":"ready","streams":[{"key":"k","name":"A\n4K","description":" x\n👤 1 "}]}]}}`}}
-	got, err := New(page).Streams(t.Context(), "v2")
+	got, err := New(page).Streams(t.Context(), playing, "v2")
 	if err != nil || !got.Loading || got.Addons[0].Status != contract.AddonReady {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -66,25 +69,32 @@ func TestPageErrorsMapToContract(t *testing.T) {
 		"unavailable": contract.ErrUnavailable, "unsupported": contract.ErrUnsupported, "other": contract.ErrUnsupported,
 	} {
 		page := &fakePage{t: t, replies: []string{`{"error":"` + code + `"}`}}
-		if err := New(page).PlayStream(t.Context(), "v2", "k"); !errors.Is(err, want) {
+		if err := New(page).PlayStream(t.Context(), playing, "v2", "k"); !errors.Is(err, want) {
 			t.Errorf("%s: got %v", code, err)
 		}
 	}
 }
 
 func TestEvaluatorErrorIsKept(t *testing.T) {
-	page := &fakePage{t: t, err: contract.ErrUnavailable}
-	if _, err := New(page).Step(t.Context(), 1); !errors.Is(err, contract.ErrUnavailable) {
-		t.Fatalf("got %v", err)
+	s := New(&fakePage{t: t, err: contract.ErrUnavailable})
+	_, stepErr := s.Step(t.Context(), 1)
+	_, searchErr := s.Search(t.Context(), "x")
+	_, titleErr := s.Title(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})
+	for _, err := range []error{stepErr, searchErr, titleErr} {
+		if !errors.Is(err, contract.ErrUnavailable) {
+			t.Errorf("got %v", err)
+		}
 	}
 }
 
 func TestEmptyReplyIsUnsupported(t *testing.T) {
 	s := New(&fakePage{t: t, replies: []string{`{}`}})
 	_, episodesErr := s.Episodes(t.Context())
-	_, streamsErr := s.Streams(t.Context(), "v2")
+	_, streamsErr := s.Streams(t.Context(), playing, "v2")
 	_, playErr := s.PlayEpisode(t.Context(), "v2")
-	for _, err := range []error{episodesErr, streamsErr, playErr, s.PlayStream(t.Context(), "v2", "k")} {
+	_, searchErr := s.Search(t.Context(), "x")
+	_, titleErr := s.Title(t.Context(), contract.TitleRef{Type: "movie", ID: "tt1"})
+	for _, err := range []error{searchErr, titleErr, episodesErr, streamsErr, playErr, s.PlayStream(t.Context(), playing, "v2", "k")} {
 		if !errors.Is(err, contract.ErrUnsupported) {
 			t.Errorf("got %v", err)
 		}
@@ -94,11 +104,15 @@ func TestEmptyReplyIsUnsupported(t *testing.T) {
 func TestInvalidInputNeverReachesThePage(t *testing.T) {
 	page := &fakePage{t: t}
 	s := New(page)
-	_, streamsErr := s.Streams(t.Context(), "")
+	_, streamsErr := s.Streams(t.Context(), playing, "")
+	_, halfTitle := s.Streams(t.Context(), contract.TitleRef{ID: "tt1"}, "v2")
+	_, noTitle := s.Title(t.Context(), contract.TitleRef{Type: "movie"})
+	_, noQuery := s.Search(t.Context(), "  ")
+	_, longQuery := s.Search(t.Context(), strings.Repeat("a", maxQueryLength+1))
 	_, playErr := s.PlayEpisode(t.Context(), "")
 	_, stepZero := s.Step(t.Context(), 0)
 	_, stepTwo := s.Step(t.Context(), 2)
-	for _, err := range []error{streamsErr, playErr, stepZero, stepTwo, s.PlayStream(t.Context(), "v2", ""), s.PlayStream(t.Context(), "", "k")} {
+	for _, err := range []error{streamsErr, halfTitle, noTitle, noQuery, longQuery, playErr, stepZero, stepTwo, s.PlayStream(t.Context(), playing, "v2", ""), s.PlayStream(t.Context(), playing, "", "k"), s.PlayStream(t.Context(), contract.TitleRef{Type: "movie"}, "v2", "k")} {
 		if !errors.Is(err, contract.ErrInvalid) {
 			t.Errorf("got %v", err)
 		}
@@ -188,7 +202,7 @@ func TestFailedCallIsNotRepeated(t *testing.T) {
 	for name, act := range map[string]func(*Service) error{
 		"step":        func(s *Service) error { _, err := s.Step(t.Context(), 1); return err },
 		"playEpisode": func(s *Service) error { _, err := s.PlayEpisode(t.Context(), "v2"); return err },
-		"playStream":  func(s *Service) error { return s.PlayStream(t.Context(), "v2", "k") },
+		"playStream":  func(s *Service) error { return s.PlayStream(t.Context(), playing, "v2", "k") },
 	} {
 		page := &fakePage{t: t, err: contract.ErrUnavailable}
 		err := act(newWithClock(page, &fakeClock{}))
@@ -210,5 +224,50 @@ func TestSleepContextStopsOnCancel(t *testing.T) {
 	cancel()
 	if err := sleepContext(ctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSearchTrimsQueryAndKeepsOnlyPublicPosters(t *testing.T) {
+	page := &fakePage{t: t, replies: []string{`{"results":{"loading":true,"groups":[{"name":"Popular","status":"ready","items":[
+		{"type":"movie","id":"tt1","name":"A","poster":"https://images.metahub.space/poster/a%20b/img?key=1"},
+		{"type":"movie","id":"tt2","name":"B","poster":"https://posters.example/PRIVATE/b.jpg"}]}]}}`}}
+	got, err := New(page).Search(t.Context(), " loki ")
+	if err != nil || !got.Loading || page.requests[0].Query != "loki" {
+		t.Fatalf("got %+v, %v, asked %+v", got, err, page.requests)
+	}
+	want := []contract.SearchItem{
+		{TitleRef: contract.TitleRef{Type: "movie", ID: "tt1"}, Name: "A", Poster: "https://images.metahub.space/poster/a%20b/img"},
+		{TitleRef: contract.TitleRef{Type: "movie", ID: "tt2"}, Name: "B"},
+	}
+	if !reflect.DeepEqual(got.Groups[0].Items, want) {
+		t.Fatalf("items %+v", got.Groups[0].Items)
+	}
+}
+
+func TestPublicPoster(t *testing.T) {
+	for _, link := range []string{"", "http://images.metahub.space/a", "https://images.metahub.space.evil.example/a", "https://images.metahub.space:8443/a", "javascript:alert(1)", "%"} {
+		if got := publicPoster(link); got != "" {
+			t.Errorf("%q gave %q", link, got)
+		}
+	}
+}
+
+func TestTitleIsPassedToThePage(t *testing.T) {
+	ref := contract.TitleRef{Type: "series", ID: "tt1"}
+	page := &fakePage{t: t, replies: []string{`{"title":{"name":"Show","poster":"https://posters.example/PRIVATE"}}`, `{"list":{"videoId":"v1"}}`, `{"status":"started"}`}}
+	s := New(page)
+	title, titleErr := s.Title(t.Context(), ref)
+	_, streamsErr := s.Streams(t.Context(), ref, "v1")
+	playErr := s.PlayStream(t.Context(), ref, "v1", "k")
+	if err := errors.Join(titleErr, streamsErr, playErr); err != nil {
+		t.Fatal(err)
+	}
+	if title.Name != "Show" || title.Poster != "" {
+		t.Fatalf("title %+v", title)
+	}
+	for _, req := range page.requests {
+		if req.Title == nil || *req.Title != ref {
+			t.Errorf("%s: title %+v", req.Op, req.Title)
+		}
 	}
 }

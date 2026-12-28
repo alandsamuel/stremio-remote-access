@@ -34,21 +34,38 @@ type fakeLibrary struct {
 	playEpisodeErr error
 	stepResult     contract.PlayResult
 	stepErr        error
+	results        contract.SearchResults
+	title          contract.Title
+	browseErr      error
+	lastQuery      string
+	lastTitle      contract.TitleRef
 	lastVideo      string
 	lastKey        string
 	lastDelta      int
+}
+
+func (f *fakeLibrary) Search(_ context.Context, query string) (contract.SearchResults, error) {
+	f.lastQuery = query
+	return f.results, f.browseErr
+}
+
+func (f *fakeLibrary) Title(_ context.Context, title contract.TitleRef) (contract.Title, error) {
+	f.lastTitle = title
+	return f.title, f.browseErr
 }
 
 func (f *fakeLibrary) Episodes(context.Context) (contract.Series, error) {
 	return f.series, f.seriesErr
 }
 
-func (f *fakeLibrary) Streams(_ context.Context, videoID string) (contract.StreamList, error) {
+func (f *fakeLibrary) Streams(_ context.Context, title contract.TitleRef, videoID string) (contract.StreamList, error) {
+	f.lastTitle = title
 	f.lastVideo = videoID
 	return f.streams, f.streamsErr
 }
 
-func (f *fakeLibrary) PlayStream(_ context.Context, videoID, streamKey string) error {
+func (f *fakeLibrary) PlayStream(_ context.Context, title contract.TitleRef, videoID, streamKey string) error {
+	f.lastTitle = title
 	f.lastVideo = videoID
 	f.lastKey = streamKey
 	return f.playStreamErr
@@ -62,6 +79,16 @@ func (f *fakeLibrary) PlayEpisode(_ context.Context, videoID string) (contract.P
 func (f *fakeLibrary) Step(_ context.Context, delta int) (contract.PlayResult, error) {
 	f.lastDelta = delta
 	return f.stepResult, f.stepErr
+}
+
+type fakeNavigator struct {
+	err     error
+	lastKey string
+}
+
+func (f *fakeNavigator) Press(_ context.Context, key string) error {
+	f.lastKey = key
+	return f.err
 }
 
 type fakePairing struct {

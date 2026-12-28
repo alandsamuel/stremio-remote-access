@@ -27,6 +27,7 @@ type errorBody struct {
 type phone struct {
 	playback contract.Playback
 	library  contract.Library
+	nav      contract.Navigator
 	pair     contract.Pairing
 }
 
@@ -36,19 +37,22 @@ type dashboard struct {
 }
 
 // NewPhone serves the LAN phone page and the device-authenticated API.
-func NewPhone(p contract.Playback, l contract.Library, pair contract.Pairing, assets fs.FS) http.Handler {
-	h := &phone{playback: p, library: l, pair: pair}
+func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, pair contract.Pairing, assets fs.FS) http.Handler {
+	h := &phone{playback: p, library: l, nav: nav, pair: pair}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/pair", h.pairDevice)
 	mux.HandleFunc("GET /api/state", h.requireDevice(h.state))
 	mux.HandleFunc("POST /api/command", h.requireDevice(h.command))
+	mux.HandleFunc("POST /api/key", h.requireDevice(h.key))
+	mux.HandleFunc("GET /api/search", h.requireDevice(h.search))
+	mux.HandleFunc("GET /api/title", h.requireDevice(h.title))
 	mux.HandleFunc("GET /api/episodes", h.requireDevice(h.episodes))
 	mux.HandleFunc("GET /api/streams", h.requireDevice(h.streams))
 	mux.HandleFunc("POST /api/play", h.requireDevice(h.play))
 	mux.HandleFunc("POST /api/step", h.requireDevice(h.step))
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.Handle("/", http.FileServerFS(assets))
-	return withSecurityHeaders(mux)
+	return withSecurityHeaders(mux, phonePolicy())
 }
 
 // NewDashboard serves the loopback-only PC dashboard.
@@ -60,7 +64,7 @@ func NewDashboard(pair contract.Pairing, status func(context.Context) contract.S
 	mux.HandleFunc("DELETE /api/devices/{id}", h.requireWrite(h.revoke))
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.Handle("/", http.FileServerFS(assets))
-	return withSecurityHeaders(requireLoopbackHost(mux))
+	return withSecurityHeaders(requireLoopbackHost(mux), contentSecurityPolicy)
 }
 
 func (h *phone) pairDevice(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +101,41 @@ func (h *phone) command(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
+func (h *phone) key(w http.ResponseWriter, r *http.Request) {
+	var req contract.KeyRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.nav.Press(r.Context(), req.Key); err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+func (h *phone) search(w http.ResponseWriter, r *http.Request) {
+	results, err := h.library.Search(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (h *phone) title(w http.ResponseWriter, r *http.Request) {
+	title, err := h.library.Title(r.Context(), titleRef(r))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, title)
+}
+
+func titleRef(r *http.Request) contract.TitleRef {
+	query := r.URL.Query()
+	return contract.TitleRef{Type: query.Get("type"), ID: query.Get("id")}
+}
+
 func (h *phone) episodes(w http.ResponseWriter, r *http.Request) {
 	series, err := h.library.Episodes(r.Context())
 	if err != nil {
@@ -112,7 +151,7 @@ func (h *phone) streams(w http.ResponseWriter, r *http.Request) {
 		writeMappedError(w, contract.ErrInvalid)
 		return
 	}
-	list, err := h.library.Streams(r.Context(), videoID)
+	list, err := h.library.Streams(r.Context(), titleRef(r), videoID)
 	if err != nil {
 		writeMappedError(w, err)
 		return
@@ -130,11 +169,16 @@ func (h *phone) play(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.StreamKey != "" {
-		if err := h.library.PlayStream(r.Context(), req.VideoID, req.StreamKey); err != nil {
+		if err := h.library.PlayStream(r.Context(), req.Title, req.VideoID, req.StreamKey); err != nil {
 			writeMappedError(w, err)
 			return
 		}
 		writeNoContent(w)
+		return
+	}
+	if req.Title != (contract.TitleRef{}) {
+		// Only the playing title has a stream to continue with.
+		writeMappedError(w, contract.ErrInvalid)
 		return
 	}
 	result, err := h.library.PlayEpisode(r.Context(), req.VideoID)
@@ -269,10 +313,16 @@ func setAPIHeaders(w http.ResponseWriter) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 }
 
-func withSecurityHeaders(next http.Handler) http.Handler {
+// phonePolicy also lets the phone page show posters.
+func phonePolicy() string {
+	const images = "img-src 'self'"
+	return strings.Replace(contentSecurityPolicy, images, images+" https://"+strings.Join(contract.PosterHosts, " https://"), 1)
+}
+
+func withSecurityHeaders(next http.Handler, policy string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
-		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		header.Set("Content-Security-Policy", policy)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)

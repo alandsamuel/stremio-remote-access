@@ -1,5 +1,6 @@
 // Runs inside the Stremio page. Must stay one function expression: the Evaluator calls it with request.
 // Never return URLs, deep links or caught error text: they can hold private debrid keys.
+// Posters are the exception: publicPoster in Go drops the unsafe ones before anything leaves the program.
 async (request) => {
   const core = window.core;
   if (!core) return { error: 'unavailable' };
@@ -26,6 +27,10 @@ async (request) => {
   const streamKey = (videoId, addon, stream) =>
     hash(JSON.stringify([videoId, addon.transportUrl, playerLink(stream).split('/')[2]]));
 
+  // A movie can carry one video without season and episode. That is not an episode.
+  const numbered = (videos) =>
+    (videos ?? []).filter((v) => Number.isInteger(v.season) && Number.isInteger(v.episode));
+
   const readPlayer = async () => {
     const player = await core.getState('player');
     const selected = player?.selected;
@@ -40,8 +45,7 @@ async (request) => {
       addonUrl: selected.streamRequest?.base ?? null,
       bingeGroup: selected.stream?.behaviorHints?.bingeGroup || null,
       nextVideo: player.nextVideo ?? null,
-      // A movie can carry one video without season and episode. That is not an episode.
-      episodes: (meta?.videos ?? []).filter((v) => Number.isInteger(v.season) && Number.isInteger(v.episode)),
+      episodes: numbered(meta?.videos),
     };
   };
 
@@ -54,7 +58,8 @@ async (request) => {
   };
 
   const checkVideo = (player, videoId) => {
-    if (videoId === player.videoId) return null;
+    // Episodes of a title that is not playing are not known here; the app only finds no streams for a wrong one.
+    if (videoId === player.videoId || !player.episodes) return null;
     const video = player.episodes.find((v) => v.id === videoId);
     if (!video) return 'notFound';
     return video.upcoming ? 'invalid' : null;
@@ -64,6 +69,89 @@ async (request) => {
     player.bingeGroup !== null && addon.transportUrl === player.addonUrl &&
     stream.behaviorHints?.bingeGroup === player.bingeGroup;
 
+  const search = async (query) => {
+    const read = () => core.getState('search');
+    const isLoaded = (state) => state?.selected?.extra?.some(([name, value]) => name === 'search' && value === query);
+    let state = await read();
+    if (!isLoaded(state)) {
+      await core.dispatch({
+        action: 'Load',
+        args: { model: 'CatalogsWithExtra', args: { type: null, extra: [['search', query]] } },
+      }, 'search');
+      state = await read();
+      if (!isLoaded(state)) return { error: 'unsupported' };
+    }
+    // The app asks each addon only when its row is needed.
+    if (state.catalogs.some((catalog) => !catalog.content)) {
+      const range = { start: 0, end: state.catalogs.length - 1 };
+      await core.dispatch({ action: 'CatalogsWithExtra', args: { action: 'LoadRange', args: range } }, 'search');
+      state = await read();
+    }
+    const groups = state.catalogs.map((catalog) => ({
+      name: catalog.name || '',
+      type: catalog.type || '',
+      addon: catalog.addon?.manifest?.name || '',
+      status: addonStatus(catalog),
+      items: (catalog.content?.type === 'Ready' ? catalog.content.content : []).map((item) => ({
+        type: item.type,
+        id: item.id,
+        name: item.name || '',
+        year: item.releaseInfo || '',
+        poster: item.poster || '',
+      })),
+    }));
+    return { results: { loading: groups.some((group) => group.status === 'loading'), groups } };
+  };
+
+  const listEpisodeInfo = (episodes, currentId) => episodes.map((v) => ({
+    id: v.id,
+    title: v.title || '',
+    season: v.season,
+    episode: v.episode,
+    released: v.released || '',
+    watched: v.watched === true,
+    upcoming: v.upcoming === true,
+    current: v.id === currentId,
+  }));
+
+  const readTitle = async ({ type, id }) => {
+    const details = await core.getState('meta_details');
+    const path = details?.selected?.metaPath;
+    return path?.id === id && path.type === type ? details : null;
+  };
+
+  // ponytail: titles whose videos have no season and episode, such as channels, show nothing to play.
+  const openTitle = async (player, title) => {
+    let details = await readTitle(title);
+    if (!details) {
+      await loadDetails(title, null);
+      details = await readTitle(title);
+      if (!details) return { error: 'unsupported' };
+    }
+    const content = details.metaItem?.content;
+    if (!content || content.type === 'Loading') return { title: { loading: true, episodes: [] } };
+    if (content.type !== 'Ready') return { error: 'notFound' };
+    const meta = content.content;
+    const episodes = numbered(meta.videos);
+    return {
+      title: {
+        loading: false,
+        name: meta.name || '',
+        description: meta.description || '',
+        year: meta.releaseInfo || '',
+        poster: meta.poster || '',
+        videoId: episodes.length ? '' : meta.behaviorHints?.defaultVideoId || (meta.videos?.length ? '' : meta.id),
+        episodes: listEpisodeInfo(episodes, player?.videoId),
+      },
+    };
+  };
+
+  // The streams functions below take what is playing, or for another title a stand-in without a playing stream.
+  const contextFor = (player, title) => {
+    if (!title || (player?.metaPath.id === title.id && player.metaPath.type === title.type)) return player;
+    return { metaPath: title, streamType: title.type, videoId: '', addonUrl: null, bingeGroup: null, episodes: null };
+  };
+
   // Returns null when the app currently holds the streams of another video.
   const readStreams = async (player, videoId) => {
     const details = await core.getState('meta_details');
@@ -71,27 +159,32 @@ async (request) => {
     return selected?.streamPath?.id === videoId && selected.metaPath?.id === player.metaPath.id ? details.streams : null;
   };
 
+  const loadDetails = (title, streamPath) => core.dispatch({
+    action: 'Load',
+    args: {
+      model: 'MetaDetails',
+      args: { metaPath: { resource: 'meta', type: title.type, id: title.id, extra: [] }, streamPath, guessStream: false },
+    },
+  }, 'meta_details');
+
   // ponytail: the app holds one stream list, so two phones listing different episodes reload it in turn.
   // Caching lists per video in Go would fix that.
   const loadStreams = async (player, videoId) => {
     const loaded = await readStreams(player, videoId);
     if (loaded) return loaded;
-    const metaPath = { resource: 'meta', type: player.metaPath.type, id: player.metaPath.id, extra: [] };
-    const streamPath = { resource: 'stream', type: player.streamType, id: videoId, extra: [] };
-    await core.dispatch({
-      action: 'Load',
-      args: { model: 'MetaDetails', args: { metaPath, streamPath, guessStream: false } },
-    }, 'meta_details');
+    await loadDetails(player.metaPath, { resource: 'stream', type: player.streamType, id: videoId, extra: [] });
     return readStreams(player, videoId);
   };
 
   // Streams without a player link (external pages) are left out: the remote cannot play them.
   const playable = (entry) => entry.content?.type === 'Ready' ? entry.content.content.filter(playerLink) : [];
 
+  const isEmptyContent = (content) => content?.type === 'Err' && content.content?.type === 'EmptyContent';
+
+  // Works for catalogs too: one that was not requested yet has no content at all.
   const addonStatus = ({ content }) => {
-    if (content?.type === 'Loading') return 'loading';
-    const isEmpty = content?.type === 'Err' && content.content?.type === 'EmptyContent';
-    return content?.type === 'Ready' || isEmpty ? 'ready' : 'error';
+    if (!content || content.type === 'Loading') return 'loading';
+    return content.type === 'Ready' || isEmptyContent(content) ? 'ready' : 'error';
   };
 
   const listEpisodes = (player) => {
@@ -101,16 +194,7 @@ async (request) => {
         title: player.title,
         hasPrev: neighbour(player, -1) !== null,
         hasNext: neighbour(player, 1) !== null,
-        episodes: player.episodes.map((v) => ({
-          id: v.id,
-          title: v.title || '',
-          season: v.season,
-          episode: v.episode,
-          released: v.released || '',
-          watched: v.watched === true,
-          upcoming: v.upcoming === true,
-          current: v.id === player.videoId,
-        })),
+        episodes: listEpisodeInfo(player.episodes, player.videoId),
       },
     };
   };
@@ -178,7 +262,10 @@ async (request) => {
   };
 
   try {
-    const player = await readPlayer();
+    if (request.op === 'search') return await search(request.query);
+    const playing = await readPlayer();
+    if (request.op === 'title') return await openTitle(playing, request.title);
+    const player = contextFor(playing, request.title);
     if (!player) return { error: 'notFound' };
     switch (request.op) {
       case 'episodes': return listEpisodes(player);

@@ -17,15 +17,18 @@ const episode = (season, number, extra = {}) =>
 const setup = (change = () => {}) => {
   const player = sample('player.json');
   const loaded = sample('meta_details.json');
-  const page = { player, loaded, details: { selected: null, streams: [] }, dispatched: [], location: { hash: HOME } };
+  const page = { player, loaded, search: { selected: null, catalogs: [] }, catalogs: [], details: { selected: null, streams: [] }, dispatched: [], location: { hash: HOME } };
   page.setCurrent = (id) => { player.selected.streamRequest.path.id = id; };
   page.setVideos = (...videos) => { player.metaItem.content.videos = videos; };
   change(page);
   const core = {
-    getState: async (model) => structuredClone(model === 'player' ? page.player : page.details),
+    getState: async (model) => structuredClone({ player: page.player, meta_details: page.details, search: page.search }[model]),
     dispatch: async (action, model) => {
       page.dispatched.push({ action: structuredClone(action), model });
-      if (action.action === 'Load') page.details = { ...page.loaded, selected: action.args.args };
+      if (model === 'meta_details') page.details = { ...page.loaded, selected: action.args.args };
+      if (model === 'search' && action.action === 'Load') {
+        page.search = { selected: action.args.args, catalogs: page.catalogs.map((c) => ({ ...c, content: null })) };
+      } else if (model === 'search') page.search.catalogs = page.catalogs;
     },
   };
   const context = vm.createContext({ window: { core }, location: page.location });
@@ -242,4 +245,65 @@ test('unknown video, nothing playing, app not ready and changed app', async () =
   assert.deepEqual(await page.call({ op: 'episodes' }), { error: 'unsupported' });
   const booting = vm.runInNewContext(`(${source})({op: 'episodes'})`, { window: {} });
   assert.equal((await booting).error, 'unavailable');
+});
+
+const catalog = (name, content) => ({ name, type: 'movie', addon: { transportUrl: 'https://addon.example/SECRET', manifest: { name: 'Addon A' } }, content });
+
+test('search: asks every catalog once and reports each one', async () => {
+  const item = { id: 'tt5', type: 'movie', name: 'Film', releaseInfo: '2020', poster: null, deepLinks: { player: 'https://x.example/SECRET' } };
+  const page = setup((p) => {
+    p.catalogs = [
+      catalog('Popular', { type: 'Ready', content: [item] }),
+      catalog('New', { type: 'Loading' }),
+      catalog('Broken', { type: 'Err', content: { type: 'Env', content: 'SECRET' } }),
+      catalog('Empty', { type: 'Err', content: { type: 'EmptyContent' } }),
+    ];
+  });
+  const first = await page.call({ op: 'search', query: 'film' });
+  assert.deepEqual(first.results.groups.map((g) => [g.name, g.status]), [['Popular', 'ready'], ['New', 'loading'], ['Broken', 'error'], ['Empty', 'ready']]);
+  assert.deepEqual(first.results.groups[0].items, [{ type: 'movie', id: 'tt5', name: 'Film', year: '2020', poster: '' }]);
+  assert.equal(first.results.loading, true);
+  assert.doesNotMatch(JSON.stringify(first), /SECRET/);
+  await page.call({ op: 'search', query: 'film' });
+  assert.deepEqual(page.dispatched.map((d) => d.action), [
+    { action: 'Load', args: { model: 'CatalogsWithExtra', args: { type: null, extra: [['search', 'film']] } } },
+    { action: 'CatalogsWithExtra', args: { action: 'LoadRange', args: { start: 0, end: 3 } } },
+  ]);
+  await page.call({ op: 'search', query: 'other' });
+  assert.equal(page.dispatched.length, 4);
+});
+
+const MOVIE = { type: 'movie', id: 'tt9' };
+const openTitle = async (content) => {
+  const page = setup((p) => { p.player = { selected: null }; p.loaded.metaItem = { content }; });
+  return [await page.call({ op: 'title', title: MOVIE }), page];
+};
+
+test('title: movie, series, video without numbers, loading and failed', async () => {
+  const ready = (meta) => ({ type: 'Ready', content: { id: 'tt9', name: 'Film', videos: [], ...meta } });
+  const [movie] = await openTitle(ready({ behaviorHints: { defaultVideoId: 'tt9' } }));
+  assert.deepEqual([movie.title.name, movie.title.videoId, movie.title.episodes], ['Film', 'tt9', []]);
+  const [series] = await openTitle(ready({ videos: [episode(1, 1), episode(1, 2)] }));
+  assert.deepEqual([series.title.videoId, series.title.episodes.length], ['', 2]);
+  const [channel] = await openTitle(ready({ videos: [{ id: 'a' }, { id: 'b' }] }));
+  assert.deepEqual([channel.title.videoId, channel.title.episodes], ['', []]);
+  assert.equal((await openTitle({ type: 'Loading' }))[0].title.loading, true);
+  assert.deepEqual((await openTitle({ type: 'Err', content: 'x' }))[0], { error: 'notFound' });
+});
+
+test('title: streams of a title that is not playing can be listed and played', async () => {
+  const page = setup((p) => { p.player = { selected: null }; });
+  const { list } = await page.call({ op: 'streams', title: MOVIE, videoId: 'tt9' });
+  assert.equal(list.addons[0].streams.some((s) => s.continues), false);
+  assert.deepEqual(page.dispatched[0].action.args.args.metaPath, { resource: 'meta', ...MOVIE, extra: [] });
+  const key = list.addons[0].streams[0].key;
+  assert.deepEqual(await page.call({ op: 'playStream', title: { type: 'movie', id: 'other' }, videoId: 'tt9', key }), { error: 'notFound' });
+  assert.deepEqual(await page.call({ op: 'playStream', title: MOVIE, videoId: 'tt9', key }), { status: 'started', videoId: 'tt9' });
+  assert.equal(page.location.hash, '#/player/FAKE-A1');
+});
+
+test('title: the playing title keeps its continuity marks', async () => {
+  const page = setup();
+  const { list } = await page.call({ op: 'streams', title: { type: 'series', id: 'tt0000001' }, videoId: E2 });
+  assert.equal(list.addons[0].streams[1].continues, true);
 });

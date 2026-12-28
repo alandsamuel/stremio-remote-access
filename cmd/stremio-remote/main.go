@@ -19,6 +19,7 @@ import (
 	"stremio-remote/internal/config"
 	"stremio-remote/internal/launcher"
 	"stremio-remote/internal/library"
+	"stremio-remote/internal/navigator"
 	"stremio-remote/internal/pairing"
 	"stremio-remote/internal/playback"
 	"stremio-remote/internal/server"
@@ -94,7 +95,7 @@ func run(ctx context.Context, host string) error {
 		ports:  settings,
 	}
 
-	phoneServer := newServer(server.NewPhone(player, library.New(page), pair, phone.Files))
+	phoneServer := newServer(server.NewPhone(player, library.New(page), navigator.New(page, page), pair, phone.Files))
 	dashboardServer := newServer(server.NewDashboard(pair, status.report, dashboard.Files))
 	failed := make(chan error, 2)
 	go func() { failed <- phoneServer.Serve(phoneListener) }()

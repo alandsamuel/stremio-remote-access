@@ -1,4 +1,4 @@
-// Package library lists episodes and streams of the playing title and switches between them.
+// Package library searches titles, lists their episodes and streams, and starts them.
 package library
 
 import (
@@ -6,6 +6,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"stremio-remote/internal/contract"
@@ -14,6 +17,7 @@ import (
 const (
 	addonWaitLimit    = 8 * time.Second
 	addonPollInterval = 500 * time.Millisecond
+	maxQueryLength    = 200
 )
 
 //go:embed page.js
@@ -22,6 +26,8 @@ var pageScript string
 type operation string
 
 const (
+	opSearch      operation = "search"
+	opTitle       operation = "title"
 	opEpisodes    operation = "episodes"
 	opStreams     operation = "streams"
 	opPlayStream  operation = "playStream"
@@ -29,22 +35,26 @@ const (
 )
 
 type request struct {
-	Op      operation `json:"op"`
-	VideoID string    `json:"videoId,omitempty"`
-	Key     string    `json:"key,omitempty"`
-	Delta   int       `json:"delta,omitempty"`
-	Load    bool      `json:"load,omitempty"`
+	Op      operation          `json:"op"`
+	Query   string             `json:"query,omitempty"`
+	Title   *contract.TitleRef `json:"title,omitempty"` // nil means the playing title
+	VideoID string             `json:"videoId,omitempty"`
+	Key     string             `json:"key,omitempty"`
+	Delta   int                `json:"delta,omitempty"`
+	Load    bool               `json:"load,omitempty"`
 }
 
 // statusLoading is internal to the page script: the addon has not answered yet.
 const statusLoading = "loading"
 
 type reply struct {
-	Error   string               `json:"error"`
-	Status  string               `json:"status"`
-	VideoID string               `json:"videoId"`
-	Series  *contract.Series     `json:"series"`
-	List    *contract.StreamList `json:"list"`
+	Error   string                  `json:"error"`
+	Status  string                  `json:"status"`
+	VideoID string                  `json:"videoId"`
+	Results *contract.SearchResults `json:"results"`
+	Title   *contract.Title         `json:"title"`
+	Series  *contract.Series        `json:"series"`
+	List    *contract.StreamList    `json:"list"`
 }
 
 // Service implements contract.Library on top of the app's own core state.
@@ -71,6 +81,52 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// Search starts on the first call for a query; later calls only read progress.
+func (s *Service) Search(ctx context.Context, query string) (contract.SearchResults, error) {
+	query = strings.TrimSpace(query)
+	if query == "" || len(query) > maxQueryLength {
+		return contract.SearchResults{}, fmt.Errorf("%w: search text is missing or too long", contract.ErrInvalid)
+	}
+	r, err := s.call(ctx, request{Op: opSearch, Query: query})
+	if err != nil {
+		return contract.SearchResults{}, err
+	}
+	if r.Results == nil {
+		return contract.SearchResults{}, unexpectedReply(opSearch)
+	}
+	for _, group := range r.Results.Groups {
+		for i := range group.Items {
+			group.Items[i].Poster = publicPoster(group.Items[i].Poster)
+		}
+	}
+	return *r.Results, nil
+}
+
+// Title starts loading on the first call; later calls only read progress.
+func (s *Service) Title(ctx context.Context, title contract.TitleRef) (contract.Title, error) {
+	if title.Type == "" || title.ID == "" {
+		return contract.Title{}, fmt.Errorf("%w: title is incomplete", contract.ErrInvalid)
+	}
+	r, err := s.call(ctx, request{Op: opTitle, Title: &title})
+	if err != nil {
+		return contract.Title{}, err
+	}
+	if r.Title == nil {
+		return contract.Title{}, unexpectedReply(opTitle)
+	}
+	r.Title.Poster = publicPoster(r.Title.Poster)
+	return *r.Title, nil
+}
+
+// publicPoster returns the link without its query, or "" when the host is not a known public one.
+func publicPoster(link string) string {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || !slices.Contains(contract.PosterHosts, u.Host) {
+		return ""
+	}
+	return "https://" + u.Host + u.EscapedPath()
+}
+
 // Episodes returns ErrNotFound when nothing is playing and ErrUnavailable while metadata loads.
 func (s *Service) Episodes(ctx context.Context) (contract.Series, error) {
 	r, err := s.call(ctx, request{Op: opEpisodes})
@@ -84,11 +140,15 @@ func (s *Service) Episodes(ctx context.Context) (contract.Series, error) {
 }
 
 // Streams starts loading on the first call for a video; later calls only read progress.
-func (s *Service) Streams(ctx context.Context, videoID string) (contract.StreamList, error) {
+func (s *Service) Streams(ctx context.Context, title contract.TitleRef, videoID string) (contract.StreamList, error) {
 	if videoID == "" {
 		return contract.StreamList{}, fmt.Errorf("%w: video is missing", contract.ErrInvalid)
 	}
-	r, err := s.call(ctx, request{Op: opStreams, VideoID: videoID})
+	chosen, err := optionalTitle(title)
+	if err != nil {
+		return contract.StreamList{}, err
+	}
+	r, err := s.call(ctx, request{Op: opStreams, Title: chosen, VideoID: videoID})
 	if err != nil {
 		return contract.StreamList{}, err
 	}
@@ -99,11 +159,15 @@ func (s *Service) Streams(ctx context.Context, videoID string) (contract.StreamL
 }
 
 // PlayStream returns ErrNotFound when the key is not in the app's current list for videoID.
-func (s *Service) PlayStream(ctx context.Context, videoID, streamKey string) error {
+func (s *Service) PlayStream(ctx context.Context, title contract.TitleRef, videoID, streamKey string) error {
 	if videoID == "" || streamKey == "" {
 		return fmt.Errorf("%w: video or stream is missing", contract.ErrInvalid)
 	}
-	r, err := s.call(ctx, request{Op: opPlayStream, VideoID: videoID, Key: streamKey})
+	chosen, err := optionalTitle(title)
+	if err != nil {
+		return err
+	}
+	r, err := s.call(ctx, request{Op: opPlayStream, Title: chosen, VideoID: videoID, Key: streamKey})
 	if err != nil {
 		return err
 	}
@@ -111,6 +175,17 @@ func (s *Service) PlayStream(ctx context.Context, videoID, streamKey string) err
 		return unexpectedReply(opPlayStream)
 	}
 	return nil
+}
+
+// optionalTitle returns nil for the playing title.
+func optionalTitle(title contract.TitleRef) (*contract.TitleRef, error) {
+	if title == (contract.TitleRef{}) {
+		return nil, nil
+	}
+	if title.Type == "" || title.ID == "" {
+		return nil, fmt.Errorf("%w: title is incomplete", contract.ErrInvalid)
+	}
+	return &title, nil
 }
 
 // PlayEpisode continues with the matching stream, or reports PlayNeedsStream when there is none.

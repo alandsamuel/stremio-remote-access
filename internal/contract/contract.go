@@ -130,6 +130,57 @@ type StreamList struct {
 	Addons  []AddonStreams `json:"addons"`
 }
 
+// PosterHosts are the public image hosts phones may load posters from.
+// Other addons' poster links are dropped because they can contain private keys.
+var PosterHosts = []string{
+	"images.metahub.space",
+	"live.metahub.space", // images.metahub.space redirects here
+	"media.kitsu.app",
+	"media.kitsu.io",
+	"cdn.myanimelist.net",
+	"image.tmdb.org",
+	"m.media-amazon.com",
+}
+
+// TitleRef names a movie or series the way the addons do. The zero value means the playing title.
+type TitleRef struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type SearchItem struct {
+	TitleRef
+	Name   string `json:"name"`
+	Year   string `json:"year"`   // as the addon wrote it, for example "2021-2023"
+	Poster string `json:"poster"` // empty when its host is not in PosterHosts
+}
+
+// SearchGroup is one catalog of one addon.
+type SearchGroup struct {
+	Name   string       `json:"name"`
+	Type   string       `json:"type"`
+	Addon  string       `json:"addon"`
+	Status AddonStatus  `json:"status"`
+	Items  []SearchItem `json:"items"`
+}
+
+type SearchResults struct {
+	Loading bool          `json:"loading"` // true until every catalog has answered
+	Groups  []SearchGroup `json:"groups"`
+}
+
+// Title is a movie or series picked from the search results. VideoID is set when there is something to play
+// without choosing an episode. Everything else is empty while Loading.
+type Title struct {
+	Loading     bool      `json:"loading"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Year        string    `json:"year"`
+	Poster      string    `json:"poster"`
+	VideoID     string    `json:"videoId"`
+	Episodes    []Episode `json:"episodes"`
+}
+
 type PlayOutcome string
 
 const (
@@ -143,9 +194,11 @@ type PlayResult struct {
 }
 
 type Library interface {
+	Search(ctx context.Context, query string) (SearchResults, error)
+	Title(ctx context.Context, title TitleRef) (Title, error)
 	Episodes(ctx context.Context) (Series, error)
-	Streams(ctx context.Context, videoID string) (StreamList, error)
-	PlayStream(ctx context.Context, videoID, streamKey string) error
+	Streams(ctx context.Context, title TitleRef, videoID string) (StreamList, error)
+	PlayStream(ctx context.Context, title TitleRef, videoID, streamKey string) error
 	PlayEpisode(ctx context.Context, videoID string) (PlayResult, error)
 	Step(ctx context.Context, delta int) (PlayResult, error) // -1 previous, +1 next
 }
@@ -213,8 +266,13 @@ type PairResponse struct {
 }
 
 type PlayRequest struct { // POST /api/play; without StreamKey it calls PlayEpisode
-	VideoID   string `json:"videoId"`
-	StreamKey string `json:"streamKey,omitempty"`
+	Title     TitleRef `json:"title,omitzero"` // only with StreamKey; empty for the playing title
+	VideoID   string   `json:"videoId"`
+	StreamKey string   `json:"streamKey,omitempty"`
+}
+
+type KeyRequest struct { // POST /api/key
+	Key string `json:"key"`
 }
 
 type StepRequest struct { // POST /api/step
