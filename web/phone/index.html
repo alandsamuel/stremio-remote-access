@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Stremio Remote</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top-bar">
+      <button type="button" class="icon-btn back-btn hidden" id="btn-back" aria-label="Back">←</button>
+      <h1 class="screen-title" id="screen-title">Stremio Remote</h1>
+      <p class="now-title hidden" id="now-title"></p>
+    </header>
+
+    <p class="banner hidden" id="banner" role="alert"></p>
+    <p class="busy hidden" id="busy" role="status">Starting…</p>
+
+    <main>
+      <section id="view-pair" class="view hidden">
+        <form id="pair-form">
+          <p class="hint">Pair with the code on your PC dashboard.</p>
+          <label class="field">
+            <span class="field-label">6-digit PIN</span>
+            <input type="text" id="pair-pin" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" required>
+          </label>
+          <label class="field">
+            <span class="field-label">Phone name</span>
+            <input type="text" id="pair-name" maxlength="40" autocomplete="off" placeholder="My phone">
+          </label>
+          <button type="submit" class="primary-btn">Pair</button>
+        </form>
+      </section>
+
+      <section id="view-play" class="view hidden">
+        <p class="meta-line" id="play-meta"></p>
+        <div class="seek-block">
+          <span class="time-label" id="time-pos">0:00</span>
+          <input type="range" class="seek-slider" id="seek-slider" min="0" max="1" value="0" step="1" aria-label="Seek">
+          <span class="time-label" id="time-dur">0:00</span>
+        </div>
+        <div class="transport">
+          <button type="button" class="round-btn" id="btn-prev" aria-label="Previous episode" disabled>⏮&#xFE0E;</button>
+          <button type="button" class="round-btn skip-btn" id="btn-back10" aria-label="Back 10 seconds" disabled>−10</button>
+          <button type="button" class="play-btn" id="btn-play" aria-label="Play" disabled>▶&#xFE0E;</button>
+          <button type="button" class="round-btn skip-btn" id="btn-fwd30" aria-label="Forward 30 seconds" disabled>+30</button>
+          <button type="button" class="round-btn" id="btn-next" aria-label="Next episode" disabled>⏭&#xFE0E;</button>
+        </div>
+        <div class="chip-row">
+          <button type="button" class="chip-btn" id="btn-episodes">Episodes</button>
+          <button type="button" class="chip-btn" id="btn-streams">Streams</button>
+          <button type="button" class="chip-btn" id="btn-audio">Audio</button>
+          <button type="button" class="chip-btn" id="btn-subs">Subtitles</button>
+        </div>
+        <div class="volume-block">
+          <label class="volume-label" for="volume-slider">Volume (100 = normal)</label>
+          <input type="range" id="volume-slider" min="0" max="200" value="100" step="1">
+          <div class="volume-actions">
+            <button type="button" class="chip-btn" id="btn-mute" aria-pressed="false">Mute</button>
+            <button type="button" class="chip-btn" id="btn-fullscreen" aria-pressed="false">Fullscreen</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-episodes" class="view hidden">
+        <div id="episode-groups"></div>
+      </section>
+
+      <section id="view-streams" class="view hidden">
+        <p class="hint">Pick a stream. Descriptions come from each addon.</p>
+        <div id="stream-addons"></div>
+      </section>
+
+      <section id="view-tracks" class="view hidden">
+        <p class="hint" id="tracks-hint"></p>
+        <ul class="track-list" id="track-list"></ul>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

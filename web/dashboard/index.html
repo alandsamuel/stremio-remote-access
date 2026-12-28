@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stremio Remote — PC dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="page-header">
+    <h1>Stremio Remote</h1>
+    <p class="tagline">Pair phones and manage access on this PC</p>
+  </header>
+
+  <main class="layout">
+    <section class="card" aria-labelledby="status-heading">
+      <h2 id="status-heading">Player</h2>
+      <p id="player-status" class="player-status" role="status">Loading…</p>
+    </section>
+
+    <section class="card" aria-labelledby="pair-heading">
+      <h2 id="pair-heading">Pair a phone</h2>
+      <div class="pair-grid">
+        <figure class="qr-wrap">
+          <img id="qr-image" alt="QR code to open the pairing link on your phone" width="200" height="200">
+          <figcaption class="qr-caption">Scan with your phone camera</figcaption>
+        </figure>
+        <div class="pair-details">
+          <h3 id="pin-heading" class="pin-label">PIN</h3>
+          <p id="pin-display" class="pin-value" aria-live="polite" aria-labelledby="pin-heading"></p>
+          <p id="pin-countdown" class="pin-countdown" aria-labelledby="pin-heading"></p>
+          <button type="button" id="btn-new-code" class="btn primary">New code</button>
+          <h3 id="link-heading" class="field-label">Pairing link</h3>
+          <p id="pair-link" class="pair-link" tabindex="0" aria-labelledby="link-heading"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="ports-heading">
+      <h2 id="ports-heading">Ports</h2>
+      <dl class="ports-list">
+        <div class="port-row">
+          <dt>Phone (LAN)</dt>
+          <dd><span id="port-phone" class="mono"></span> — remote control from paired phones on your network</dd>
+        </div>
+        <div class="port-row">
+          <dt>Dashboard (this PC)</dt>
+          <dd><span id="port-dashboard" class="mono"></span> — this page; not reachable from other devices</dd>
+        </div>
+        <div class="port-row">
+          <dt>Stremio debug</dt>
+          <dd><span id="port-debug" class="mono"></span> — local link between this app and Stremio</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="devices-heading">
+      <h2 id="devices-heading">Paired devices</h2>
+      <p id="devices-empty" class="devices-empty" hidden>No phones paired yet.</p>
+      <ul id="device-list" class="device-list" hidden></ul>
+    </section>
+  </main>
+
+  <p id="banner-error" class="banner banner-error" role="alert" hidden></p>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
