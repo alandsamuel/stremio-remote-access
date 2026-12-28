@@ -1,0 +1,9 @@
+{
+  "loaded": true, "paused": false, "buffering": false, "time": 2424088, "duration": 3022604, "volume": 100, "muted": false,
+  "audioTracks": [{"id": "EMBEDDED_1", "lang": "ger", "label": "Surround"}, {"id": "EMBEDDED_2", "lang": "jpn", "label": ""}, {"id": "EMBEDDED_3", "lang": "en-US", "label": "TrueHD"}, {"id": "EMBEDDED_4", "lang": null, "label": null}],
+  "selectedAudioTrackId": "EMBEDDED_3",
+  "subtitlesTracks": [{"id": "EMBEDDED_1", "lang": "fr-CA", "label": "French (Canadian)"}, {"id": "EMBEDDED_2", "lang": "ja", "label": "Japanese"}, {"id": "EMBEDDED_3", "lang": "en", "label": "English (SDH)"}],
+  "selectedSubtitlesTrackId": "EMBEDDED_3",
+  "extraSubtitlesTracks": [{"id": "https://subs.example_1", "lang": "spa", "label": "x", "origin": "Subs Addon"}, {"id": "https://subs.example_2", "lang": "jpn", "label": "y", "origin": "Subs Addon"}, {"id": "https://subs.example_3", "lang": "eng", "label": "z", "origin": "Subs Addon"}],
+  "selectedExtraSubtitlesTrackId": null
+}

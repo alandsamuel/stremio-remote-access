@@ -1,0 +1,11 @@
+{
+  "selected": {"streamPath": {"resource": "stream", "type": "series", "id": "tt0000001:1:2", "extra": []}},
+  "streams": [
+    {"addon": {"transportUrl": "https://addon-a.example/manifest.json", "manifest": {"name": "Addon A"}}, "content": {"type": "Ready", "content": [
+      {"infoHash": "0000000000000000000000000000000000000002", "fileIdx": 1, "name": "Addon A\n1080p", "description": "Example.S01E02.1080p.mkv\n👤 40 💾 2.1 GB", "behaviorHints": {"bingeGroup": "addon-a|1080p|GRP"}, "progress": null, "lastUsed": false, "deepLinks": {"player": "#/player/FAKE-A1"}},
+      {"infoHash": "0000000000000000000000000000000000000003", "fileIdx": 1, "name": "Addon A\n2160p", "description": "Example.S01E02.2160p.mkv\n👤 9 💾 6.4 GB", "behaviorHints": {"bingeGroup": "addon-a|2160p|GRP"}, "progress": null, "lastUsed": false, "deepLinks": {"player": "#/player/FAKE-A2"}}
+    ]}},
+    {"addon": {"transportUrl": "https://addon-b.example/manifest.json", "manifest": {"name": "Addon B"}}, "content": {"type": "Err", "content": {"type": "EmptyContent"}}},
+    {"addon": {"transportUrl": "https://addon-c.example/manifest.json", "manifest": {"name": "Addon C"}}, "content": {"type": "Loading"}}
+  ]
+}
