@@ -2,6 +2,8 @@
 
 Control Stremio on a Windows PC from the browser on your phone. It is one small program for the PC, with nothing to install on the phone.
 
+This is an unofficial project. It is not made, endorsed or supported by Stremio.
+
 - **Playback:** play, pause, seek, volume, mute, fullscreen, previous and next
 - **Search:** find a movie or series in every installed addon, then play it or its trailer
 - **Episodes and streams:** pick them from a list, with streams grouped by addon
@@ -39,7 +41,7 @@ The light next to the title is green when Stremio responds, grey when the phone 
 
 ### Tray icon
 
-Click it to open the dashboard, restart the remote or quit it. Quitting leaves Stremio open. If you don't see the icon, look behind the **^** arrow next to the clock.
+Click it to open the dashboard, turn **Start with Windows** on or off, restart the remote or quit it. Quitting leaves Stremio open. If you don't see the icon, look behind the **^** arrow next to the clock.
 
 ### Dashboard
 
@@ -51,7 +53,9 @@ A MAC address only appears for phones on the same local network, and phones ofte
 
 ### Start with Windows
 
-Press Win+R, open `shell:startup` and put a shortcut to `stremio-remote.exe` there. At sign-in it then opens Stremio too. To turn it off, use Task Manager > Startup apps.
+Click the tray icon and choose **Start with Windows**. A check mark shows that it is on. At sign-in it then opens Stremio too. If you move `stremio-remote.exe`, choose it again.
+
+If you made a shortcut in `shell:startup` for an earlier version, delete it.
 
 ## Away from home
 
@@ -117,3 +121,7 @@ go vet ./...
 go test ./...
 node --test "internal/**/*.test.js" "web/**/*.test.mjs"
 ```
+
+## License
+
+[MIT](LICENSE)

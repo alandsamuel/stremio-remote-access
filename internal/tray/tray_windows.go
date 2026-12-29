@@ -12,8 +12,9 @@ import (
 
 // Item is one menu entry. An Item without a label is a separator.
 type Item struct {
-	Label  string
-	Action func()
+	Label   string
+	Checked func() bool // nil for an item that never has a check mark
+	Action  func()
 }
 
 //go:embed icon.png
@@ -35,6 +36,7 @@ const (
 	nifIcon    = 2
 	nifTip     = 4
 
+	mfChecked   = 0x0008
 	mfSeparator = 0x0800
 
 	tpmRightButton = 0x0002
@@ -228,7 +230,11 @@ func chooseItem(window uintptr, items []Item) func() {
 			_, _, _ = appendMenu.Call(menu, mfSeparator, 0, 0)
 			continue
 		}
-		_, _, _ = appendMenu.Call(menu, 0, uintptr(i+1), uintptr(unsafe.Pointer(utf16(item.Label))))
+		var flags uintptr
+		if item.Checked != nil && item.Checked() {
+			flags = mfChecked
+		}
+		_, _, _ = appendMenu.Call(menu, flags, uintptr(i+1), uintptr(unsafe.Pointer(utf16(item.Label))))
 	}
 	var at point
 	_, _, _ = getCursorPos.Call(uintptr(unsafe.Pointer(&at)))

@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"stremio-remote/internal/autostart"
 	"stremio-remote/internal/cdp"
 	"stremio-remote/internal/config"
 	"stremio-remote/internal/contract"
@@ -182,6 +183,7 @@ func showTray(ctx context.Context, quit context.CancelCauseFunc, dashboardURL st
 				log.Printf("open dashboard: %v", err)
 			}
 		}},
+		{Label: "Start with Windows", Checked: autostart.Enabled, Action: toggleAutostart},
 		{},
 		{Label: "Restart", Action: func() { quit(errRestart) }},
 		{Label: "Quit", Action: func() { quit(nil) }},
@@ -197,6 +199,18 @@ func showTray(ctx context.Context, quit context.CancelCauseFunc, dashboardURL st
 	return func() {
 		cancel()
 		<-closed
+	}
+}
+
+func toggleAutostart() {
+	var err error
+	if autostart.Enabled() {
+		err = autostart.Disable()
+	} else {
+		err = autostart.Enable(os.Args[1:])
+	}
+	if err != nil {
+		log.Print(err)
 	}
 }
 
