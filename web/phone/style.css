@@ -210,12 +210,22 @@ body {
   background: var(--accent-pressed);
 }
 
-.chip-row,
-.volume-actions {
-  display: flex;
-  flex-wrap: wrap;
+/* Four equal buttons in one row, or two rows of two where the labels would not fit. */
+.button-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
   margin-bottom: 1rem;
+}
+
+.button-row .chip-btn {
+  padding: 0;
+}
+
+@media (max-width: 22rem) {
+  .button-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .chip-btn {

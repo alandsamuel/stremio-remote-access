@@ -53,12 +53,14 @@ const els = {
   btnPrev: $('btn-prev'),
   btnNext: $('btn-next'),
   btnBack10: $('btn-back10'),
-  btnFwd30: $('btn-fwd30'),
+  btnFwd10: $('btn-fwd10'),
   btnEpisodes: $('btn-episodes'),
   btnStreams: $('btn-streams'),
   btnAudio: $('btn-audio'),
   btnSubs: $('btn-subs'),
   volumeSlider: $('volume-slider'),
+  btnVolDown: $('btn-vol-down'),
+  btnVolUp: $('btn-vol-up'),
   btnMute: $('btn-mute'),
   btnFullscreen: $('btn-fullscreen'),
   dpad: $('dpad'),
@@ -77,12 +79,14 @@ const playerControls = [
   els.seekSlider,
   els.btnPlay,
   els.btnBack10,
-  els.btnFwd30,
+  els.btnFwd10,
   els.btnEpisodes,
   els.btnStreams,
   els.btnAudio,
   els.btnSubs,
   els.volumeSlider,
+  els.btnVolDown,
+  els.btnVolUp,
   els.btnMute,
 ];
 
@@ -739,12 +743,20 @@ const withState = (action) => () => lastState && action(lastState);
 const skip = (delta) =>
   withState((s) => send('seek', clampSeek(s.position, s.duration, delta)));
 
+/** Moves the slider, which stays within its limits, so quick taps add up without waiting for the PC. */
+const changeVolume = (delta) => () => {
+  els.volumeSlider.value = String(Number(els.volumeSlider.value) + delta);
+  els.volumeSlider.dispatchEvent(new Event('change'));
+};
+
 els.btnBack.addEventListener('click', () => showView(stack.pop() ?? 'play', false));
 els.btnPlay.addEventListener('click', withState((s) => send('pause', !s.paused)));
 els.btnMute.addEventListener('click', withState((s) => send('mute', !s.muted)));
 els.btnFullscreen.addEventListener('click', withState((s) => send('fullscreen', !s.fullscreen)));
 els.btnBack10.addEventListener('click', skip(-10));
-els.btnFwd30.addEventListener('click', skip(30));
+els.btnFwd10.addEventListener('click', skip(10));
+els.btnVolDown.addEventListener('click', changeVolume(-5));
+els.btnVolUp.addEventListener('click', changeVolume(5));
 els.btnPrev.addEventListener('click', () => step(-1));
 els.btnNext.addEventListener('click', () => step(1));
 els.btnEpisodes.addEventListener('click', () => attempt(openEpisodes));
