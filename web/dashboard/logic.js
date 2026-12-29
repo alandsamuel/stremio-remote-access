@@ -81,7 +81,7 @@ export function playerStatusMessage(player, title) {
     case "offline":
       return "Stremio is closed. Start Stremio Remote again to open it.";
     case "restartNeeded":
-      return "Stremio was opened without remote control. Close it, then start Stremio Remote again.";
+      return "Stremio was opened without remote control. Exit it from its tray icon, then start Stremio Remote again, or restart it from the phone.";
     case "idle":
       return "Idle";
     case "playing":

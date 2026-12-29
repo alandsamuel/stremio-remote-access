@@ -23,11 +23,11 @@ go build -trimpath -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/st
 
 ## Use
 
-1. Close Stremio, then start `stremio-remote.exe`. It opens Stremio with remote control enabled.
+1. Exit Stremio from its tray icon (closing the window only hides it), then start `stremio-remote.exe`. It opens Stremio with remote control enabled.
 2. Allow it on **private networks** if Windows Firewall asks.
 3. On the PC, open <http://127.0.0.1:8091> and scan the QR code, or open the link on the phone and type the PIN.
 
-Always open Stremio this way. If Stremio was opened normally, the dashboard asks you to close it. If the remote is already running, starting it again only opens Stremio.
+Always open Stremio this way. If Stremio is closed or was opened normally, the phone shows a button to open or restart it. If the remote is already running, starting it again only opens Stremio.
 
 The remote has no window. To stop it, end `stremio-remote.exe` in Task Manager; Stremio stays open. Messages go to `%AppData%\stremio-remote\remote.log`.
 

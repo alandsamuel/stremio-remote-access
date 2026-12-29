@@ -24,6 +24,8 @@ const TAB_VIEWS = ['play', 'remote', 'search'];
 
 const els = {
   banner: $('banner'),
+  bannerText: $('banner-text'),
+  btnOpen: $('btn-open'),
   busy: $('busy'),
   screenTitle: $('screen-title'),
   nowTitle: $('now-title'),
@@ -110,9 +112,14 @@ let shownTracks = '';
 // --- Messages and views ---
 
 let bannerTimer = null;
+/** Whether Stremio runs without remote control, so opening it means restarting it. */
+let restartNeeded = false;
+let opening = false;
 
-function showBanner(text) {
-  if (els.banner.textContent !== text) els.banner.textContent = text;
+function showBanner(text, offerOpen = false) {
+  if (els.bannerText.textContent !== text) els.bannerText.textContent = text;
+  els.btnOpen.textContent = restartNeeded ? 'Restart Stremio' : 'Open Stremio on the PC';
+  els.btnOpen.classList.toggle('hidden', !offerOpen);
   els.banner.classList.remove('hidden');
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(clearBanner, 6000);
@@ -121,7 +128,17 @@ function showBanner(text) {
 function clearBanner() {
   clearTimeout(bannerTimer);
   els.banner.classList.add('hidden');
-  els.banner.textContent = '';
+  els.bannerText.textContent = '';
+}
+
+function showError(e) {
+  if (e.status === 409) restartNeeded = true;
+  if (e.status !== 409 && e.status !== 503) {
+    showBanner(e.message);
+    return;
+  }
+  if (opening) return;
+  showBanner(restartNeeded ? mapApiError(409) : e.message, true);
 }
 
 /** Runs a user action and shows its error, if any. */
@@ -129,7 +146,7 @@ async function attempt(action) {
   try {
     await action();
   } catch (e) {
-    showBanner(e.message);
+    showError(e);
   }
 }
 
@@ -256,6 +273,8 @@ async function fetchState() {
   if (!token || document.hidden) return;
   await attempt(async () => {
     lastState = await api('/api/state');
+    restartNeeded = false;
+    if (!els.btnOpen.classList.contains('hidden')) clearBanner();
     renderState(lastState);
     if (view === 'tracks') renderTracks();
     refreshEpisodeNav(lastState.videoId);
@@ -466,6 +485,37 @@ function renderTitle(ref, title) {
   if (parts.length === 2) parts.push(element('p', 'addon-status', 'Nothing to play here.'));
   els.titleDetails.replaceChildren(...parts);
 }
+
+// --- Opening Stremio on the PC ---
+
+const OPEN_TRIES = 20;
+
+/** The first tap never interrupts anything: if a restart is needed, the PC says so and the button offers it. */
+const openStremio = () =>
+  whileStarting(async () => {
+    opening = true;
+    try {
+      await api('/api/open', { restart: restartNeeded });
+      await stremioReady();
+    } finally {
+      opening = false;
+    }
+  });
+
+/** Waits for Stremio's page, which loads for a few seconds after the window opens. */
+async function stremioReady() {
+  for (let tries = 1; ; tries++) {
+    try {
+      await api('/api/state');
+      return;
+    } catch (e) {
+      if (e.status !== 503 || tries === OPEN_TRIES) throw e;
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+els.btnOpen.addEventListener('click', openStremio);
 
 // --- Starting a video ---
 

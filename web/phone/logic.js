@@ -82,8 +82,11 @@ export function parsePairFromHash(hash) {
 export function mapApiError(status, message) {
   if (status === 401) return 'Session expired. Pair this phone again.';
   if (status === 404) return 'Stremio does not have this right now.';
+  if (status === 409) {
+    return 'Stremio was opened without remote control. Restarting it stops anything playing on the PC.';
+  }
   if (status === 429) return 'Too many attempts. Wait a few minutes and try again.';
   if (status === 501) return 'Not supported by this Stremio version.';
-  if (status === 503) return 'Stremio is not reachable. Check that it is running on the PC.';
+  if (status === 503) return 'Stremio is not reachable. It may be closed on the PC.';
   return message || `Request failed (${status}).`;
 }

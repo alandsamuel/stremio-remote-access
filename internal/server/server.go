@@ -29,6 +29,7 @@ type phone struct {
 	library  contract.Library
 	nav      contract.Navigator
 	pair     contract.Pairing
+	open     func(restart bool) error
 }
 
 type dashboard struct {
@@ -36,13 +37,14 @@ type dashboard struct {
 	status func(context.Context) contract.Status
 }
 
-// NewPhone serves the LAN phone page and the device-authenticated API.
-func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, pair contract.Pairing, assets fs.FS) http.Handler {
-	h := &phone{playback: p, library: l, nav: nav, pair: pair}
+// NewPhone serves the LAN phone page and the device-authenticated API. open starts Stremio on the PC.
+func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, pair contract.Pairing, open func(restart bool) error, assets fs.FS) http.Handler {
+	h := &phone{playback: p, library: l, nav: nav, pair: pair, open: open}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/pair", h.pairDevice)
 	mux.HandleFunc("GET /api/state", h.requireDevice(h.state))
 	mux.HandleFunc("POST /api/command", h.requireDevice(h.command))
+	mux.HandleFunc("POST /api/open", h.requireDevice(h.openStremio))
 	mux.HandleFunc("POST /api/key", h.requireDevice(h.key))
 	mux.HandleFunc("GET /api/search", h.requireDevice(h.search))
 	mux.HandleFunc("GET /api/title", h.requireDevice(h.title))
@@ -108,6 +110,18 @@ func (h *phone) key(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.nav.Press(r.Context(), req.Key); err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+func (h *phone) openStremio(w http.ResponseWriter, r *http.Request) {
+	var req contract.OpenRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := h.open(req.Restart); err != nil {
 		writeMappedError(w, err)
 		return
 	}
@@ -305,6 +319,8 @@ func writeMappedError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusTooManyRequests, contract.ErrRateLimited.Error())
 	case errors.Is(err, contract.ErrUnsupported):
 		writeAPIError(w, http.StatusNotImplemented, contract.ErrUnsupported.Error())
+	case errors.Is(err, contract.ErrRestartNeeded):
+		writeAPIError(w, http.StatusConflict, contract.ErrRestartNeeded.Error())
 	case errors.Is(err, contract.ErrUnavailable):
 		writeAPIError(w, http.StatusServiceUnavailable, contract.ErrUnavailable.Error())
 	default:

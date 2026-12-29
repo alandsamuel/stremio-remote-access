@@ -94,6 +94,11 @@ body {
   font-size: 0.9rem;
 }
 
+.banner .chip-btn {
+  display: block;
+  margin-top: 0.65rem;
+}
+
 .busy {
   color: var(--accent);
   margin: 0 0 0.75rem;

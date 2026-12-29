@@ -74,7 +74,7 @@ describe("playerStatusMessage", () => {
     );
     assert.equal(
       playerStatusMessage("restartNeeded", ""),
-      "Stremio was opened without remote control. Close it, then start Stremio Remote again.",
+      "Stremio was opened without remote control. Exit it from its tray icon, then start Stremio Remote again, or restart it from the phone.",
     );
     assert.equal(playerStatusMessage("idle", "Show"), "Idle");
   });

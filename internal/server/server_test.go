@@ -29,7 +29,7 @@ func TestPhoneRoutesAndStatusCodes(t *testing.T) {
 		stepResult:  contract.PlayResult{Outcome: contract.PlayStarted, VideoID: "tt0000001:1:2"},
 	}
 	pair := newFakePairing()
-	handler := NewPhone(playback, library, &fakeNavigator{}, pair, testAssets())
+	handler := NewPhone(playback, library, &fakeNavigator{}, pair, noOpen, testAssets())
 
 	t.Run("GET / serves the phone page", func(t *testing.T) {
 		rec := doPhone(handler, http.MethodGet, "/", "", nil)
@@ -151,7 +151,7 @@ func TestPhoneTokenChecks(t *testing.T) {
 	t.Parallel()
 
 	pair := newFakePairing()
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, noOpen, testAssets())
 
 	t.Run("missing token", func(t *testing.T) {
 		rec := doPhone(handler, http.MethodGet, "/api/state", "", nil)
@@ -179,7 +179,7 @@ func TestPhoneTokenChecks(t *testing.T) {
 func TestAdminRoutesMissingOnPhone(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	cases := []struct {
 		method string
 		path   string
@@ -200,7 +200,7 @@ func TestPhoneUsesRemoteAddrNotForwardedHeaders(t *testing.T) {
 	t.Parallel()
 
 	pair := newFakePairing()
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, pair, noOpen, testAssets())
 	req := httptest.NewRequest(http.MethodPost, "/api/pair", jsonBody(contract.PairRequest{Code: "123456", Name: "Pixel"}))
 	req.RemoteAddr = "192.168.0.44:54321"
 	req.Header.Set("X-Forwarded-For", "8.8.8.8")
@@ -219,7 +219,7 @@ func TestPhoneUsesRemoteAddrNotForwardedHeaders(t *testing.T) {
 func TestPhoneLANHostAllowed(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{state: contract.State{Title: "Pilot"}}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{state: contract.State{Title: "Pilot"}}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
 	req.Host = "192.168.0.10:8090"
 	req.Header.Set("Authorization", "Bearer good-token")
@@ -335,7 +335,7 @@ func TestDashboardWriteHeaderRequired(t *testing.T) {
 func TestOversizedBody(t *testing.T) {
 	t.Parallel()
 
-	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	long := strings.Repeat("a", maxBodyBytes)
 	pairBody := []byte(`{"code":"` + long + `","name":"Pixel"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/pair", bytes.NewReader(pairBody))
@@ -355,7 +355,7 @@ func TestOversizedBody(t *testing.T) {
 func TestUnknownJSONFieldsRejected(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	rec := doPhone(handler, http.MethodPost, "/api/pair", "", strings.NewReader(`{"code":"123456","name":"Pixel","extra":true}`))
 	assertError(t, rec, http.StatusBadRequest, contract.ErrInvalid.Error())
 }
@@ -373,6 +373,7 @@ func TestErrorMapping(t *testing.T) {
 		{contract.ErrNotFound, http.StatusNotFound, contract.ErrNotFound.Error()},
 		{contract.ErrRateLimited, http.StatusTooManyRequests, contract.ErrRateLimited.Error()},
 		{contract.ErrUnsupported, http.StatusNotImplemented, contract.ErrUnsupported.Error()},
+		{contract.ErrRestartNeeded, http.StatusConflict, contract.ErrRestartNeeded.Error()},
 		{contract.ErrUnavailable, http.StatusServiceUnavailable, contract.ErrUnavailable.Error()},
 		{errInternal, http.StatusInternalServerError, "internal error"},
 	}
@@ -385,12 +386,13 @@ func TestErrorMapping(t *testing.T) {
 			pair.pairErr = tc.err
 			pair.newOfferErr = tc.err
 			pair.revokeErr = tc.err
-			phone := NewPhone(playback, library, &fakeNavigator{err: tc.err}, pair, testAssets())
+			phone := NewPhone(playback, library, &fakeNavigator{err: tc.err}, pair, func(bool) error { return tc.err }, testAssets())
 			dash := NewDashboard(pair, func(context.Context) contract.Status { return contract.Status{} }, testAssets())
 
 			assertError(t, doPhone(phone, http.MethodPost, "/api/pair", "", jsonBody(contract.PairRequest{Code: "1", Name: "n"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/state", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/command", "good-token", jsonBody(contract.Command{Name: "pause", Value: json.RawMessage("true")})), tc.status, tc.msg)
+			assertError(t, doPhone(phone, http.MethodPost, "/api/open", "good-token", jsonBody(contract.OpenRequest{})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/key", "good-token", jsonBody(contract.KeyRequest{Key: "up"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/search?q=x", "good-token", nil), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/trailer", "good-token", jsonBody(contract.TitleRef{Type: "movie", ID: "tt1"})), tc.status, tc.msg)
@@ -421,7 +423,7 @@ func TestBrowsingRoutes(t *testing.T) {
 		title:   contract.Title{Name: "One Piece"},
 	}
 	nav := &fakeNavigator{}
-	handler := NewPhone(&fakePlayback{}, library, nav, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, library, nav, newFakePairing(), noOpen, testAssets())
 
 	rec := doPhone(handler, http.MethodGet, "/api/search?q=one+piece", "good-token", nil)
 	if rec.Code != http.StatusOK || library.lastQuery != "one piece" || !strings.Contains(rec.Body.String(), `"type":"series","id":"kitsu:12"`) {
@@ -477,10 +479,33 @@ func TestBrowsingRoutes(t *testing.T) {
 	}
 }
 
+func TestOpenStremio(t *testing.T) {
+	t.Parallel()
+	var calls []bool
+	open := func(restart bool) error { calls = append(calls, restart); return nil }
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), open, testAssets())
+
+	if rec := doPhone(handler, http.MethodPost, "/api/open", "", jsonBody(contract.OpenRequest{Restart: true})); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without a token: %d", rec.Code)
+	}
+	if rec := doPhone(handler, http.MethodPost, "/api/open", "good-token", strings.NewReader(`{"restart":"yes"}`)); rec.Code != http.StatusBadRequest {
+		t.Errorf("malformed: %d", rec.Code)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("opened for a refused request: %v", calls)
+	}
+	for _, restart := range []bool{false, true} {
+		rec := doPhone(handler, http.MethodPost, "/api/open", "good-token", jsonBody(contract.OpenRequest{Restart: restart}))
+		if rec.Code != http.StatusNoContent || calls[len(calls)-1] != restart {
+			t.Errorf("restart=%v: %d %v", restart, rec.Code, calls)
+		}
+	}
+}
+
 func TestSecurityHeadersAndNoCORS(t *testing.T) {
 	t.Parallel()
 
-	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	dash := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
 
 	page := doPhone(phone, http.MethodGet, "/", "", nil)
@@ -501,7 +526,7 @@ func TestSecurityHeadersAndNoCORS(t *testing.T) {
 func TestMissingStreamsVideoIsInvalid(t *testing.T) {
 	t.Parallel()
 
-	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), testAssets())
+	handler := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
 	rec := doPhone(handler, http.MethodGet, "/api/streams", "good-token", nil)
 	assertError(t, rec, http.StatusBadRequest, contract.ErrInvalid.Error())
 }

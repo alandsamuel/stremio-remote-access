@@ -184,4 +184,6 @@ func (f *fakePairing) Revoke(id string) error {
 	return nil
 }
 
+func noOpen(bool) error { return nil }
+
 var errInternal = errors.New("secret database exploded")

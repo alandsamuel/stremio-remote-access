@@ -15,6 +15,8 @@ var (
 	ErrNotFound     = errors.New("not found")
 	ErrUnauthorized = errors.New("wrong or expired pairing code")
 	ErrRateLimited  = errors.New("too many attempts")
+	// ErrRestartNeeded means Stremio runs without the debug port, so only a restart makes it controllable.
+	ErrRestartNeeded = errors.New("stremio was opened without remote control")
 )
 
 // Evaluator runs fn, a JavaScript function expression, inside the Stremio page.
@@ -275,6 +277,10 @@ type PlayRequest struct { // POST /api/play; without StreamKey it calls PlayEpis
 
 type KeyRequest struct { // POST /api/key
 	Key string `json:"key"`
+}
+
+type OpenRequest struct { // POST /api/open
+	Restart bool `json:"restart"` // also end a Stremio that was opened without remote control
 }
 
 type StepRequest struct { // POST /api/step

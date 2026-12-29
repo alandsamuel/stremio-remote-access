@@ -19,6 +19,7 @@ import (
 
 	"stremio-remote/internal/cdp"
 	"stremio-remote/internal/config"
+	"stremio-remote/internal/contract"
 	"stremio-remote/internal/launcher"
 	"stremio-remote/internal/library"
 	"stremio-remote/internal/navigator"
@@ -74,7 +75,7 @@ func run(ctx context.Context, host string) (err error) {
 	if err != nil {
 		// Usually a second start. It then only opens Stremio, the way the first start did.
 		log.Printf("Port %d is taken, most likely because Stremio Remote already runs. Only opening Stremio.", settings.DashboardPort)
-		return openStremio(ctx, settings.StremioPath, debugAddr)
+		return openStremio(ctx, settings.StremioPath, debugAddr, false)
 	}
 	defer dashboardListener.Close()
 	phoneListener, err := net.Listen("tcp4", ":"+strconv.Itoa(settings.PhonePort))
@@ -109,13 +110,22 @@ func run(ctx context.Context, host string) (err error) {
 		ports:  settings,
 	}
 
-	phoneServer := newServer(server.NewPhone(player, library.New(page), navigator.New(page, page), pair, phone.Files))
+	// Uses the program's context: a phone that disconnects must not leave Stremio ended but not started.
+	open := func(restart bool) error {
+		err := openStremio(ctx, settings.StremioPath, debugAddr, restart)
+		if err != nil && !errors.Is(err, contract.ErrRestartNeeded) {
+			log.Print(err)
+			return contract.ErrUnavailable
+		}
+		return err
+	}
+	phoneServer := newServer(server.NewPhone(player, library.New(page), navigator.New(page, page), pair, open, phone.Files))
 	dashboardServer := newServer(server.NewDashboard(pair, status.report, dashboard.Files))
 	failed := make(chan error, 2)
 	go func() { failed <- phoneServer.Serve(phoneListener) }()
 	go func() { failed <- dashboardServer.Serve(dashboardListener) }()
 	go func() {
-		if err := openStremio(ctx, settings.StremioPath, debugAddr); err != nil && ctx.Err() == nil {
+		if err := openStremio(ctx, settings.StremioPath, debugAddr, false); err != nil && ctx.Err() == nil {
 			log.Print(err)
 		}
 	}()
@@ -132,14 +142,10 @@ func run(ctx context.Context, host string) (err error) {
 	return err
 }
 
-func openStremio(ctx context.Context, exePath, debugAddr string) error {
+func openStremio(ctx context.Context, exePath, debugAddr string, restart bool) error {
 	ctx, cancel := context.WithTimeout(ctx, launchTimeout)
 	defer cancel()
-	err := launcher.Ensure(ctx, exePath, debugAddr)
-	if errors.Is(err, launcher.ErrRestartNeeded) {
-		return errors.New("Stremio was opened without remote control. Close it, then start Stremio Remote again")
-	}
-	if err != nil {
+	if err := launcher.Ensure(ctx, exePath, debugAddr, restart); err != nil {
 		return fmt.Errorf("open Stremio: %w", err)
 	}
 	return nil

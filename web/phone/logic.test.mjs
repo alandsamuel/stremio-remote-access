@@ -109,6 +109,7 @@ test('pairing secret from the link', () => {
 
 test('API errors', () => {
   assert.match(mapApiError(401, 'x'), /pair/i);
+  assert.match(mapApiError(409, ''), /restarting it stops/i);
   assert.match(mapApiError(429, ''), /too many/i);
   assert.match(mapApiError(501, ''), /not supported/i);
   assert.match(mapApiError(503, ''), /not reachable/i);

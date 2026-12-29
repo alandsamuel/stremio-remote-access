@@ -3,7 +3,6 @@ package launcher
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"stremio-remote/internal/contract"
 )
 
 const (
@@ -26,12 +28,9 @@ const (
 	createNewProcessGroup = 0x00000200
 )
 
-// ErrRestartNeeded means Stremio is already running without the debug port.
-// The launcher never kills it.
-var ErrRestartNeeded = errors.New("stremio is running without the debug port")
-
 var (
 	processRunning = defaultProcessRunning
+	stopProcess    = defaultStop
 	startProcess   = defaultStart
 	checkPort      = defaultCheckPort
 	sleep          = defaultSleep
@@ -55,14 +54,20 @@ func Status(ctx context.Context, debugAddr string) (portUp, processIsRunning boo
 	return portUp, processIsRunning, nil
 }
 
-// Ensure makes the debug port reachable. If Stremio is already running without
-// it, Ensure returns ErrRestartNeeded. Otherwise it starts exePath and waits
-// until the port is up or ctx is done.
-func Ensure(ctx context.Context, exePath, debugAddr string) error {
+// ensuring keeps two requests from starting Stremio twice, or ending the one just started.
+var ensuring sync.Mutex
+
+// Ensure makes the debug port reachable: it starts exePath and waits until the
+// port is up or ctx is done. A Stremio already running without the port may be
+// playing, so it is only ended when restart is set. Otherwise Ensure returns
+// contract.ErrRestartNeeded.
+func Ensure(ctx context.Context, exePath, debugAddr string, restart bool) error {
 	addr, port, err := loopbackHostPort(debugAddr)
 	if err != nil {
 		return err
 	}
+	ensuring.Lock()
+	defer ensuring.Unlock()
 	up, err := checkPort(ctx, addr)
 	if err != nil {
 		return err
@@ -74,8 +79,13 @@ func Ensure(ctx context.Context, exePath, debugAddr string) error {
 	if err != nil {
 		return err
 	}
+	if running && !restart {
+		return contract.ErrRestartNeeded
+	}
 	if running {
-		return ErrRestartNeeded
+		if err := stopProcess(ctx); err != nil {
+			return err
+		}
 	}
 	if err := startProcess(exePath, port); err != nil {
 		return err
