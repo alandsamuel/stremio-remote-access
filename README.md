@@ -9,12 +9,16 @@ Control Stremio on a Windows PC from a phone browser on the same network. One sm
 - Audio and subtitle selection
 - Phones pair once with a QR code or PIN, and can be removed on the PC
 
+## Download
+
+Get `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. It is not signed, so Windows may warn about an unknown publisher the first time.
+
 ## Build
 
 Needs Go 1.27 or later.
 
 ```
-go build -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/stremio-remote
+go build -trimpath -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/stremio-remote
 ```
 
 ## Use
