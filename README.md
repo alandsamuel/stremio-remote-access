@@ -1,67 +1,102 @@
 # Stremio Remote
 
-Control Stremio on a Windows PC from a phone browser on the same network. One small Go program: no Node.js, no app to install on the phone.
+Control Stremio on a Windows PC from the browser on your phone. It is one small program for the PC, with nothing to install on the phone.
 
-- Play, pause, seek, volume, mute, fullscreen
-- Previous, next and episode list, with streams from every installed addon
-- Search every installed addon and play a movie, episode or trailer from the phone
-- Navigate the Stremio window with a d-pad, like a TV remote
-- Audio and subtitle selection
-- Phones pair once with a QR code or PIN, and can be removed on the PC
+- **Playback:** play, pause, seek, volume, mute, fullscreen, previous and next
+- **Search:** find a movie or series in every installed addon, then play it or its trailer
+- **Episodes and streams:** pick them from a list, with streams grouped by addon
+- **Audio and subtitles:** switch tracks
+- **D-pad:** move around the Stremio window like with a TV remote
+- **Open or restart Stremio** on the PC from the phone
 
-## Download
+## Get started
 
-Get `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. It is not signed, so Windows may warn about an unknown publisher the first time.
+1. Download `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. It is not signed, so Windows may warn about an unknown publisher.
+2. If Stremio is running, exit it from its tray icon. Closing its window only hides it.
+3. Start `stremio-remote.exe`. It adds an icon to the system tray and opens Stremio.
+4. If Windows Firewall asks, allow access on **private networks**.
+5. Click the tray icon, choose **Open Stremio Remote** and scan the QR code with your phone. Or open the phone link shown under **Ports** and type the PIN.
 
-## Build
+A phone pairs once and stays paired. Each QR code and PIN works for one phone and expires after 5 minutes.
 
-Needs Go 1.27 or later.
+## Everyday use
 
-```
-go build -trimpath -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/stremio-remote
-```
+**Open Stremio through Stremio Remote, not from its own icon.** Otherwise Stremio cannot be controlled. If that happens, choose **Restart Stremio** on the phone or the dashboard. This stops anything playing.
 
-## Use
+### Phone
 
-1. Exit Stremio from its tray icon (closing the window only hides it), then start `stremio-remote.exe`. It opens Stremio with remote control enabled.
-2. Allow it on **private networks** if Windows Firewall asks.
-3. On the PC, open <http://127.0.0.1:8091> and scan the QR code, or open the link on the phone and type the PIN.
+| Tab | What it does |
+|---|---|
+| **Playing** | Controls the video, and lists its episodes, streams, audio and subtitles |
+| **Navigate** | D-pad for the Stremio window. While a video is open, the arrows do what the arrow keys do in Stremio's player |
+| **Search** | Finds something to play |
 
-Always open Stremio this way. If Stremio is closed or was opened normally, the phone and the dashboard show a button to open or restart it. If the remote is already running, starting it again only opens Stremio.
+### Tray icon
 
-The remote runs as an icon in the system tray. Click it to open the dashboard, restart the remote or quit it; Stremio stays open. Windows may keep the icon behind the **^** arrow; drag it to the taskbar to always see it. Messages go to `%AppData%\stremio-remote\remote.log`.
+Click it to open the dashboard, restart the remote or quit it. Quitting leaves Stremio open. If you don't see the icon, look behind the **^** arrow next to the clock.
+
+### Dashboard
+
+<http://127.0.0.1:8091>, on the PC only. It shows the player status, the pairing code, the ports and the paired phones with their address. You can open, restart or close Stremio and revoke phones here.
+
+A MAC address only appears for phones on the same local network, and phones often use a random one.
 
 ### Start with Windows
 
-Press Win+R, open `shell:startup` and put a shortcut to `stremio-remote.exe` there. At sign-in it also opens Stremio. Turn it off under Task Manager > Startup apps.
+Press Win+R, open `shell:startup` and put a shortcut to `stremio-remote.exe` there. At sign-in it then opens Stremio too. To turn it off, use Task Manager > Startup apps.
 
-On the phone, **Playing** controls the video, **Navigate** is the d-pad and **Search** finds something to play. While a video is open, the d-pad arrows do what the arrow keys do in Stremio's player.
+## Away from home
+
+Use a VPN such as [Tailscale](https://tailscale.com) on both the PC and the phone. Then open `http://<Tailscale address of the PC>:8090` on the phone and pair with the PIN. Do not forward port 8090 to the internet.
+
+The browser treats this as a separate site, so the phone pairs once more and appears twice in the list.
 
 ## Settings
 
-`%AppData%\stremio-remote\config.json` holds the ports, the path to Stremio and the paired phones. After changing it, choose **Restart** in the tray menu.
+Settings are in `%AppData%\stremio-remote\config.json`. After changing them, choose **Restart** in the tray menu.
 
-If the link shows the wrong address, for example because of a VPN, set it yourself:
+| Setting | Default |
+|---|---|
+| `phonePort` | `8090` |
+| `dashboardPort` | `8091` |
+| `stremioPath` | Stremio's normal install folder |
+
+If the QR code leads to the wrong address, for example because of a VPN, set the address yourself:
 
 ```
 stremio-remote.exe -host 192.168.1.20
 ```
 
+## Problems
+
+| Problem | Solution |
+|---|---|
+| Phone says the PC is not reachable | Check that the tray icon is there, that the phone is on the same network, and that the firewall allows private networks |
+| Phone says Stremio is not reachable | Tap **Open Stremio on the PC** |
+| Stremio "was opened without remote control" | Tap **Restart Stremio** |
+| The link stopped working after the PC got a new address | Choose **Restart** in the tray menu, then scan the QR code again |
+| Something else | Look in `%AppData%\stremio-remote\remote.log` |
+
 ## Security
 
-- Use it only on a network you trust. Traffic is plain HTTP, so someone on the same Wi-Fi could capture a phone's access token. Do not forward port 8090 to the internet.
-- The dashboard (8091) and Stremio's debug port (9222) accept connections from this PC only. While Stremio is open this way, any program on this PC can control its page through the debug port.
-- Only a hash of each phone's token is stored. Removing a phone takes effect at once.
+- Use it only on a network you trust. Traffic is plain HTTP, so someone on the same Wi-Fi could capture a phone's access token.
+- A paired phone can control, open and restart Stremio. Revoke phones you no longer use; this takes effect at once.
+- The dashboard and Stremio's debug port (9222) accept connections from this PC only. While Stremio is open this way, any program on the PC can control its page through the debug port.
+- Only a hash of each phone's token is stored.
 
 ## Limits
 
-- Stremio updates its own interface. An update can break search, episodes, streams, navigation or track selection until this program is adapted.
-- Posters come straight from public image hosts, so the phone needs internet access to show them. Posters from other hosts are left out, because such links can contain private keys.
+- Made for Stremio 6.3.2 on Windows. A Stremio update can break search, episodes, streams, navigation or track selection until this program is adapted.
+- The phone needs internet access to show posters. Posters from unknown hosts are left out, because such links can contain private keys.
 - Stremio keeps one resume position per series, so returning to an earlier episode starts it from the beginning.
 
-## Test
+## Development
+
+Needs Go 1.27 or later. The tests for the web pages also need Node.js.
 
 ```
+go build -trimpath -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/stremio-remote
+
 go vet ./...
 go test ./...
 node --test "internal/**/*.test.js" "web/**/*.test.mjs"
