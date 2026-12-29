@@ -14,7 +14,7 @@ Control Stremio on a Windows PC from a phone browser on the same network. One sm
 Needs Go 1.27 or later.
 
 ```
-go build -ldflags "-s -w" -o stremio-remote.exe ./cmd/stremio-remote
+go build -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/stremio-remote
 ```
 
 ## Use
@@ -25,7 +25,11 @@ go build -ldflags "-s -w" -o stremio-remote.exe ./cmd/stremio-remote
 
 Always open Stremio this way. If Stremio was opened normally, the dashboard asks you to close it. If the remote is already running, starting it again only opens Stremio.
 
-Press Ctrl+C in its window to stop the remote. Stremio stays open.
+The remote has no window. To stop it, end `stremio-remote.exe` in Task Manager; Stremio stays open. Messages go to `%AppData%\stremio-remote\remote.log`.
+
+### Start with Windows
+
+Press Win+R, open `shell:startup` and put a shortcut to `stremio-remote.exe` there. At sign-in it also opens Stremio. Turn it off under Task Manager > Startup apps.
 
 On the phone, **Playing** controls the video, **Navigate** is the d-pad and **Search** finds something to play. While a video is open, the d-pad arrows do what the arrow keys do in Stremio's player.
 

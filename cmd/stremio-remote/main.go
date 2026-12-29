@@ -6,11 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -32,6 +34,8 @@ const (
 	launchTimeout   = time.Minute
 	requestTimeout  = 20 * time.Second
 	shutdownTimeout = 3 * time.Second
+	networkRetry    = 2 * time.Second
+	logFileName     = "remote.log"
 )
 
 func main() {
@@ -40,15 +44,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, *host); err != nil {
-		log.Fatal(err)
+		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, host string) error {
+func run(ctx context.Context, host string) (err error) {
 	path, err := config.DefaultPath()
 	if err != nil {
 		return err
 	}
+	logFile, err := logTo(filepath.Join(filepath.Dir(path), logFileName))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			log.Print(err)
+		}
+		_ = logFile.Close()
+	}()
 	store, err := config.Load(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -71,7 +85,7 @@ func run(ctx context.Context, host string) error {
 
 	// ponytail: the address is detected once. Restart the program after the PC gets a new one.
 	if host == "" {
-		if host, err = lanAddress(); err != nil {
+		if host, err = waitForAddress(ctx, lanAddress, networkRetry); err != nil {
 			return err
 		}
 	}
@@ -145,6 +159,39 @@ func newServer(handler http.Handler) *http.Server {
 
 func loopback(port int) string {
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+}
+
+// logTo also writes the log to a file, because the program is built without a console window.
+// ponytail: the file is never trimmed. Each start adds a line or two, so that takes years to matter.
+func logTo(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("log folder: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("log file: %w", err)
+	}
+	// The file goes first: without a console, writing to stderr fails and ends the chain.
+	log.SetOutput(io.MultiWriter(file, os.Stderr))
+	return file, nil
+}
+
+// waitForAddress asks again until there is a network: at sign-in the PC may not have one yet.
+func waitForAddress(ctx context.Context, lookup func() (string, error), retry time.Duration) (string, error) {
+	for attempt := 0; ; attempt++ {
+		host, err := lookup()
+		if err == nil {
+			return host, nil
+		}
+		if attempt == 0 {
+			log.Printf("Waiting: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(retry):
+		}
+	}
 }
 
 // lanAddress returns the address of the adapter that leads to the network. Dialing UDP sends nothing.
