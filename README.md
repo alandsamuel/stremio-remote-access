@@ -51,6 +51,14 @@ Use a VPN such as [Tailscale](https://tailscale.com) on both the PC and the phon
 
 The browser treats this as a separate site, so the phone pairs once more and appears twice in the list.
 
+## Use it with an AI agent
+
+An AI agent that can send web requests to your PC can control Stremio too: search, play, pause, change episodes and so on. The [guide for AI agents](https://gist.github.com/alandsamuel/8a7db22654942f4f2cc587e9b89b27af) explains how. Give your agent this message, and replace `<PC address>` with the one shown under **Ports** on the dashboard:
+
+> Read https://gist.github.com/alandsamuel/8a7db22654942f4f2cc587e9b89b27af and use it to control my Stremio at `http://<PC address>:8090`. Ask me for the PIN.
+
+The agent pairs like a phone, appears in the device list, and can be revoked there. Agents that only run in the cloud cannot reach your PC.
+
 ## Settings
 
 Settings are in `%AppData%\stremio-remote\config.json`. After changing them, choose **Restart** in the tray menu.
@@ -64,7 +72,7 @@ Settings are in `%AppData%\stremio-remote\config.json`. After changing them, cho
 If the QR code leads to the wrong address, for example because of a VPN, set the address yourself:
 
 ```
-stremio-remote.exe -host 192.168.1.20
+stremio-remote.exe -host <PC address>
 ```
 
 ## Problems
