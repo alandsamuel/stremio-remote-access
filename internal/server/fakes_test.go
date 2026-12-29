@@ -146,7 +146,7 @@ func (f *fakePairing) Pair(code, deviceName, remoteIP string) (string, error) {
 	return f.token, nil
 }
 
-func (f *fakePairing) Verify(token string) (contract.Device, bool) {
+func (f *fakePairing) Verify(token, _ string) (contract.Device, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if token != f.token || f.revoked[f.device.ID] {
@@ -185,5 +185,7 @@ func (f *fakePairing) Revoke(id string) error {
 }
 
 func noOpen(bool) error { return nil }
+
+func noClose() error { return nil }
 
 var errInternal = errors.New("secret database exploded")

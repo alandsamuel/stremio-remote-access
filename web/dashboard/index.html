@@ -16,6 +16,10 @@
     <section class="card" aria-labelledby="status-heading">
       <h2 id="status-heading">Player</h2>
       <p id="player-status" class="player-status" role="status">Loading…</p>
+      <div class="player-actions">
+        <button type="button" id="btn-open" class="btn primary" hidden></button>
+        <button type="button" id="btn-close" class="btn" hidden>Close Stremio</button>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="pair-heading">
@@ -41,15 +45,15 @@
       <dl class="ports-list">
         <div class="port-row">
           <dt>Phone (LAN)</dt>
-          <dd><span id="port-phone" class="mono"></span> — remote control from paired phones on your network</dd>
+          <dd><a id="port-phone" class="mono" target="_blank" rel="noopener"></a> — remote control from paired phones on your network</dd>
         </div>
         <div class="port-row">
           <dt>Dashboard (this PC)</dt>
-          <dd><span id="port-dashboard" class="mono"></span> — this page; not reachable from other devices</dd>
+          <dd><a id="port-dashboard" class="mono" target="_blank" rel="noopener"></a> — this page; not reachable from other devices</dd>
         </div>
         <div class="port-row">
           <dt>Stremio debug</dt>
-          <dd><span id="port-debug" class="mono"></span> — local link between this app and Stremio</dd>
+          <dd><a id="port-debug" class="mono" target="_blank" rel="noopener"></a> — local link between this app and Stremio</dd>
         </div>
       </dl>
     </section>

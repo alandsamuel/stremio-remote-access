@@ -12,6 +12,9 @@ import (
 
 const webViewName = "msedgewebview2.exe"
 
+// errNoSuchProcess is ERROR_INVALID_PARAMETER, the answer to opening an id that is not in use.
+const errNoSuchProcess = syscall.Errno(87)
+
 type process struct {
 	id, parent uint32
 	name       string
@@ -49,6 +52,9 @@ func defaultStop(ctx context.Context) error {
 
 func kill(id uint32) error {
 	target, err := os.FindProcess(int(id))
+	if errors.Is(err, errNoSuchProcess) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

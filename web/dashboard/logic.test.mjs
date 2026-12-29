@@ -6,8 +6,11 @@ import {
   countdownSeconds,
   formatLastSeen,
   formatPinCountdown,
+  networkLine,
   offerFingerprint,
+  playerActions,
   playerStatusMessage,
+  portLinks,
 } from "./logic.js";
 
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
@@ -70,11 +73,11 @@ describe("playerStatusMessage", () => {
   it("maps fixed statuses", () => {
     assert.equal(
       playerStatusMessage("offline", ""),
-      "Stremio is closed. Start Stremio Remote again to open it.",
+      "Stremio is closed.",
     );
     assert.equal(
       playerStatusMessage("restartNeeded", ""),
-      "Stremio was opened without remote control. Exit it from its tray icon, then start Stremio Remote again, or restart it from the phone.",
+      "Stremio was opened from its own icon, so it cannot be controlled. Restart it here to fix that.",
     );
     assert.equal(playerStatusMessage("idle", "Show"), "Idle");
   });
@@ -89,6 +92,15 @@ describe("playerStatusMessage", () => {
       "Paused: My Show S01E02",
     );
     assert.equal(playerStatusMessage("playing", ""), "Playing");
+  });
+});
+
+describe("playerActions", () => {
+  it("offers what fits the status", () => {
+    assert.deepEqual(playerActions("offline"), { openLabel: "Open Stremio", restart: false, canClose: false, mayInterrupt: false });
+    assert.deepEqual(playerActions("restartNeeded"), { openLabel: "Restart Stremio", restart: true, canClose: true, mayInterrupt: true });
+    assert.deepEqual(playerActions("idle"), { openLabel: "", restart: false, canClose: true, mayInterrupt: false });
+    assert.equal(playerActions("playing").mayInterrupt, true);
   });
 });
 
@@ -120,6 +132,33 @@ describe("device list", () => {
     assert.equal(rows[1].id, "a");
     assert.equal(rows[1].lastSeenText, "2 hours ago");
     assert.equal(rows[1].lastSeenLine, "Last seen 2 hours ago");
+  });
+});
+
+describe("networkLine", () => {
+  it("names the network and shows the MAC only when known", () => {
+    assert.equal(networkLine("192.168.1.5", "aa:bb:cc:00:01:05"), "192.168.1.5 · Local network · MAC aa:bb:cc:00:01:05");
+    assert.equal(networkLine("100.64.0.2", ""), "100.64.0.2 · Tailscale");
+    assert.equal(networkLine("100.128.0.2", ""), "100.128.0.2 · Local network");
+    assert.equal(networkLine("127.0.0.1", ""), "127.0.0.1 · This PC");
+    assert.match(networkLine("", ""), /next connection/);
+  });
+});
+
+describe("portLinks", () => {
+  const status = { player: "idle", dashboardPort: 8091, debugPort: 9222, offer: { link: "http://192.168.1.2:8090/#pair=sec" } };
+
+  it("links every port and leaves out the pairing code", () => {
+    assert.deepEqual(portLinks(status), {
+      phone: "http://192.168.1.2:8090/",
+      dashboard: "http://127.0.0.1:8091/",
+      debug: "http://127.0.0.1:9222/json",
+    });
+  });
+
+  it("has no Stremio link while its port is closed", () => {
+    assert.equal(portLinks({ ...status, player: "offline" }).debug, "");
+    assert.equal(portLinks({ ...status, player: "restartNeeded" }).debug, "");
   });
 });
 

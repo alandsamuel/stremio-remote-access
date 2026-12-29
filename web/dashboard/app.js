@@ -2,7 +2,9 @@ import {
   buildDeviceList,
   formatPinCountdown,
   offerFingerprint,
+  playerActions,
   playerStatusMessage,
+  portLinks,
   qrDataUrl,
 } from "./logic.js";
 
@@ -10,6 +12,8 @@ const API_HEADER = { "X-Stremio-Remote": "1" };
 
 const el = {
   playerStatus: document.getElementById("player-status"),
+  btnOpen: document.getElementById("btn-open"),
+  btnClose: document.getElementById("btn-close"),
   qrImage: document.getElementById("qr-image"),
   pinDisplay: document.getElementById("pin-display"),
   pinCountdown: document.getElementById("pin-countdown"),
@@ -69,17 +73,63 @@ function applyPlayer(status) {
     status.player,
     status.title ?? "",
   );
+  const actions = playerActions(status.player);
+  el.btnOpen.textContent = actions.openLabel;
+  el.btnOpen.hidden = !actions.openLabel;
+  el.btnClose.hidden = !actions.canClose;
+}
+
+/** Opens, restarts or closes Stremio. Opening takes a few seconds. */
+async function controlStremio(path, body, question) {
+  const { mayInterrupt } = playerActions(currentStatus?.player);
+  if (mayInterrupt && !globalThis.confirm(question)) {
+    return;
+  }
+  el.btnOpen.disabled = el.btnClose.disabled = true;
+  bumpStatusApplyGeneration();
+  el.playerStatus.textContent = path === "/api/close" ? "Closing Stremio…" : "Opening Stremio…";
+  let problem = "";
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: API_HEADER,
+      body: body && JSON.stringify(body),
+    });
+    if (!res.ok) {
+      problem = await readApiError(res);
+    }
+  } catch (err) {
+    problem = err instanceof Error ? err.message : String(err);
+  }
+  bumpStatusApplyGeneration();
+  lastPlayerKey = "";
+  el.btnOpen.disabled = el.btnClose.disabled = false;
+  await pollOnce({ priority: true });
+  if (problem) {
+    showError(problem);
+  }
 }
 
 function applyPorts(status) {
-  const key = `${status.phonePort}:${status.dashboardPort}:${status.debugPort}`;
+  const links = portLinks(status);
+  const key = JSON.stringify([status.phonePort, status.dashboardPort, status.debugPort, links]);
   if (key === lastPortsKey) {
     return;
   }
   lastPortsKey = key;
-  el.portPhone.textContent = String(status.phonePort);
-  el.portDashboard.textContent = String(status.dashboardPort);
-  el.portDebug.textContent = String(status.debugPort);
+  showPort(el.portPhone, status.phonePort, links.phone);
+  showPort(el.portDashboard, status.dashboardPort, links.dashboard);
+  showPort(el.portDebug, status.debugPort, links.debug);
+}
+
+/** Without a link the number stays plain text. */
+function showPort(anchor, port, link) {
+  anchor.textContent = link || String(port);
+  if (link) {
+    anchor.href = link;
+  } else {
+    anchor.removeAttribute("href");
+  }
 }
 
 function applyOffer(offer) {
@@ -117,6 +167,7 @@ function updatePinCountdown() {
 function syncDeviceRowElement(li, row) {
   let nameEl = li.querySelector(".device-name");
   let seenEl = li.querySelector(".device-seen");
+  let networkEl = li.querySelector(".device-network");
   let btn = li.querySelector(".btn.revoke");
 
   if (!nameEl) {
@@ -132,8 +183,10 @@ function syncDeviceRowElement(li, row) {
     seenEl = document.createElement("p");
     seenEl.className = "device-seen";
 
-    meta.appendChild(nameEl);
-    meta.appendChild(seenEl);
+    networkEl = document.createElement("p");
+    networkEl.className = "device-network";
+
+    meta.append(nameEl, networkEl, seenEl);
 
     btn = document.createElement("button");
     btn.type = "button";
@@ -161,6 +214,9 @@ function syncDeviceRowElement(li, row) {
   }
   if (nameEl.textContent !== row.name) {
     nameEl.textContent = row.name;
+  }
+  if (networkEl.textContent !== row.networkLine) {
+    networkEl.textContent = row.networkLine;
   }
   if (seenEl.textContent !== row.lastSeenLine) {
     seenEl.textContent = row.lastSeenLine;
@@ -310,6 +366,15 @@ async function revokeDevice(id) {
     showError(err instanceof Error ? err.message : String(err));
   }
 }
+
+el.btnOpen.addEventListener("click", () => {
+  const { restart } = playerActions(currentStatus?.player);
+  controlStremio("/api/open", { restart }, "Restart Stremio? This stops anything playing.");
+});
+
+el.btnClose.addEventListener("click", () => {
+  controlStremio("/api/close", null, "Close Stremio? This stops anything playing.");
+});
 
 el.btnNewCode.addEventListener("click", () => {
   newOffer();

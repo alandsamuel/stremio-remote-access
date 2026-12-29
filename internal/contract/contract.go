@@ -218,6 +218,8 @@ type Device struct {
 	Name     string    `json:"name"`
 	PairedAt time.Time `json:"pairedAt"`
 	LastSeen time.Time `json:"lastSeen"`
+	IP       string    `json:"ip"`  // where it last connected from, empty when not known yet
+	MAC      string    `json:"mac"` // empty behind a router or VPN
 }
 
 // Offer is the current invitation to pair. Link ends in "#pair=SECRET".
@@ -230,7 +232,7 @@ type Offer struct {
 
 type Pairing interface {
 	Pair(code, deviceName, remoteIP string) (token string, err error) // code is the PIN or link secret
-	Verify(token string) (Device, bool)
+	Verify(token, remoteIP string) (Device, bool)
 	Offer() (Offer, error)    // current offer, renewed when expired or used
 	NewOffer() (Offer, error) // discards the current offer
 	Devices() []Device

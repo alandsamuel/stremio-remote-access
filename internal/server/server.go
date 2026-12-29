@@ -29,22 +29,22 @@ type phone struct {
 	library  contract.Library
 	nav      contract.Navigator
 	pair     contract.Pairing
-	open     func(restart bool) error
 }
 
 type dashboard struct {
 	pair   contract.Pairing
 	status func(context.Context) contract.Status
+	close  func() error
 }
 
 // NewPhone serves the LAN phone page and the device-authenticated API. open starts Stremio on the PC.
 func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, pair contract.Pairing, open func(restart bool) error, assets fs.FS) http.Handler {
-	h := &phone{playback: p, library: l, nav: nav, pair: pair, open: open}
+	h := &phone{playback: p, library: l, nav: nav, pair: pair}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/pair", h.pairDevice)
 	mux.HandleFunc("GET /api/state", h.requireDevice(h.state))
 	mux.HandleFunc("POST /api/command", h.requireDevice(h.command))
-	mux.HandleFunc("POST /api/open", h.requireDevice(h.openStremio))
+	mux.HandleFunc("POST /api/open", h.requireDevice(openStremio(open)))
 	mux.HandleFunc("POST /api/key", h.requireDevice(h.key))
 	mux.HandleFunc("GET /api/search", h.requireDevice(h.search))
 	mux.HandleFunc("GET /api/title", h.requireDevice(h.title))
@@ -58,12 +58,14 @@ func NewPhone(p contract.Playback, l contract.Library, nav contract.Navigator, p
 	return withSecurityHeaders(mux, phonePolicy())
 }
 
-// NewDashboard serves the loopback-only PC dashboard.
-func NewDashboard(pair contract.Pairing, status func(context.Context) contract.Status, assets fs.FS) http.Handler {
-	h := &dashboard{pair: pair, status: status}
+// NewDashboard serves the loopback-only PC dashboard. open and closeStremio start and end Stremio on this PC.
+func NewDashboard(pair contract.Pairing, status func(context.Context) contract.Status, open func(restart bool) error, closeStremio func() error, assets fs.FS) http.Handler {
+	h := &dashboard{pair: pair, status: status, close: closeStremio}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", h.getStatus)
 	mux.HandleFunc("POST /api/offer", h.requireWrite(h.newOffer))
+	mux.HandleFunc("POST /api/open", h.requireWrite(openStremio(open)))
+	mux.HandleFunc("POST /api/close", h.requireWrite(h.closeStremio))
 	mux.HandleFunc("DELETE /api/devices/{id}", h.requireWrite(h.revoke))
 	mux.HandleFunc("/api/", apiNotFound)
 	mux.Handle("/", http.FileServerFS(assets))
@@ -116,16 +118,19 @@ func (h *phone) key(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
-func (h *phone) openStremio(w http.ResponseWriter, r *http.Request) {
-	var req contract.OpenRequest
-	if !decodeJSON(w, r, &req) {
-		return
+// openStremio is the same on the phone and the dashboard.
+func openStremio(open func(restart bool) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req contract.OpenRequest
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if err := open(req.Restart); err != nil {
+			writeMappedError(w, err)
+			return
+		}
+		writeNoContent(w)
 	}
-	if err := h.open(req.Restart); err != nil {
-		writeMappedError(w, err)
-		return
-	}
-	writeNoContent(w)
 }
 
 func (h *phone) search(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +241,7 @@ func (h *phone) requireDevice(next http.HandlerFunc) http.HandlerFunc {
 			writeAPIError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		if _, ok := h.pair.Verify(token); !ok {
+		if _, ok := h.pair.Verify(token, clientIP(r.RemoteAddr)); !ok {
 			writeAPIError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -259,6 +264,14 @@ func (h *dashboard) newOffer(w http.ResponseWriter, r *http.Request) {
 
 func (h *dashboard) revoke(w http.ResponseWriter, r *http.Request) {
 	if err := h.pair.Revoke(r.PathValue("id")); err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+func (h *dashboard) closeStremio(w http.ResponseWriter, _ *http.Request) {
+	if err := h.close(); err != nil {
 		writeMappedError(w, err)
 		return
 	}

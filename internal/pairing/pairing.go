@@ -27,6 +27,7 @@ const (
 	lockoutFailures   = 10
 	voidAfterFailures = 20
 	lastSeenSaveEvery = time.Hour
+	macCheckAfter     = time.Minute
 	tokenBytes        = 32
 	secretBytes       = 16
 	idBytes           = 8
@@ -43,6 +44,7 @@ type Service struct {
 	baseURL string
 	now     func() time.Time
 	rand    io.Reader
+	mac     func(ip string) string
 
 	mu        sync.Mutex
 	offer     offer
@@ -68,6 +70,8 @@ type device struct {
 	hash     [sha256.Size]byte
 	pairedAt time.Time
 	lastSeen time.Time
+	ip       string
+	mac      string
 }
 
 // New loads devices from store. Offers are created on the first Offer call.
@@ -84,6 +88,7 @@ func New(store *config.Store, baseURL string) (*Service, error) {
 		baseURL:  baseURL,
 		now:      time.Now,
 		rand:     rand.Reader,
+		mac:      neighborMAC,
 		attempts: newTracker(maxTrackedIPs),
 	}
 	if err := s.loadDevices(); err != nil {
@@ -135,6 +140,8 @@ func (s *Service) Pair(code, deviceName, remoteIP string) (string, error) {
 		hash:     hash,
 		pairedAt: now,
 		lastSeen: now,
+		ip:       remoteIP,
+		mac:      s.mac(remoteIP),
 	}
 	s.devices = append(s.devices, dev)
 	s.offer.live = false
@@ -150,8 +157,8 @@ func (s *Service) Pair(code, deviceName, remoteIP string) (string, error) {
 	return token, nil
 }
 
-// Verify checks a device token. It updates last seen in memory and never writes disk.
-func (s *Service) Verify(token string) (contract.Device, bool) {
+// Verify checks a device token. It updates last seen and the address in memory and never writes disk.
+func (s *Service) Verify(token, remoteIP string) (contract.Device, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sum := sha256.Sum256([]byte(token))
@@ -164,9 +171,14 @@ func (s *Service) Verify(token string) (contract.Device, bool) {
 	if idx < 0 {
 		return contract.Device{}, false
 	}
-	s.devices[idx].lastSeen = s.now()
+	dev, now := &s.devices[idx], s.now()
+	// A phone asks every second, so only look when it moved or was away.
+	if dev.ip != remoteIP || now.Sub(dev.lastSeen) > macCheckAfter {
+		dev.ip, dev.mac = remoteIP, s.mac(remoteIP)
+	}
+	dev.lastSeen = now
 	s.dirty = true
-	return s.devices[idx].contract(), true
+	return dev.contract(), true
 }
 
 // Offer returns the current invitation, creating one when none is live.
@@ -247,6 +259,8 @@ func (s *Service) loadDevices() error {
 			hash:     sum,
 			pairedAt: rec.PairedAt,
 			lastSeen: rec.LastSeen,
+			ip:       rec.IP,
+			mac:      rec.MAC,
 		})
 	}
 	return nil
@@ -261,6 +275,8 @@ func (s *Service) persistLocked() error {
 			TokenHash: hex.EncodeToString(d.hash[:]),
 			PairedAt:  d.pairedAt,
 			LastSeen:  d.lastSeen,
+			IP:        d.ip,
+			MAC:       d.mac,
 		}
 	}
 	return s.store.ReplaceDevices(records)
@@ -335,6 +351,8 @@ func (d device) contract() contract.Device {
 		Name:     d.name,
 		PairedAt: d.pairedAt,
 		LastSeen: d.lastSeen,
+		IP:       d.ip,
+		MAC:      d.mac,
 	}
 }
 

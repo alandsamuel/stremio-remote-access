@@ -80,7 +80,7 @@ func TestQRAndPINSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, ok := svc.Verify(token)
+	dev, ok := svc.Verify(token, "192.168.1.5")
 	if !ok || dev.Name != "Living room" {
 		t.Fatalf("verify %+v %v", dev, ok)
 	}
@@ -94,7 +94,7 @@ func TestQRAndPINSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := svc2.Verify(token2); !ok {
+	if _, ok := svc2.Verify(token2, "192.168.1.5"); !ok {
 		t.Fatal("qr pair token rejected")
 	}
 }
@@ -206,7 +206,7 @@ func TestRestartKeepsDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, ok := again.Verify(token)
+	dev, ok := again.Verify(token, "192.168.1.5")
 	if !ok || dev.Name != "Bedroom" {
 		t.Fatalf("restart verify %+v %v", dev, ok)
 	}
@@ -225,14 +225,14 @@ func TestRevokeTakesEffectAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, ok := svc.Verify(token)
+	dev, ok := svc.Verify(token, "192.168.1.5")
 	if !ok {
 		t.Fatal("token rejected before revoke")
 	}
 	if err := svc.Revoke(dev.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := svc.Verify(token); ok {
+	if _, ok := svc.Verify(token, "192.168.1.5"); ok {
 		t.Fatal("revoked token still worked")
 	}
 	if err := svc.Revoke(dev.ID); !errors.Is(err, contract.ErrNotFound) {
@@ -327,7 +327,7 @@ func TestDeviceNameSanitized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, _ := svc.Verify(token)
+	dev, _ := svc.Verify(token, "192.168.1.5")
 	if dev.Name != "hithere" {
 		t.Fatalf("name %q", dev.Name)
 	}
@@ -340,7 +340,7 @@ func TestDeviceNameSanitized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, _ = svc.Verify(token)
+	dev, _ = svc.Verify(token, "192.168.1.5")
 	if dev.Name != "Phone" {
 		t.Fatalf("empty name %q", dev.Name)
 	}
@@ -353,7 +353,7 @@ func TestDeviceNameSanitized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev, _ = svc.Verify(token)
+	dev, _ = svc.Verify(token, "192.168.1.5")
 	if dev.Name != strings.Repeat("a", 40) {
 		t.Fatalf("trimmed name %q", dev.Name)
 	}
@@ -374,7 +374,7 @@ func TestVerifyDoesNotWriteAndCloseSavesLastSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.add(2 * time.Minute)
-	dev, ok := svc.Verify(token)
+	dev, ok := svc.Verify(token, "192.168.1.5")
 	if !ok {
 		t.Fatal("verify failed")
 	}

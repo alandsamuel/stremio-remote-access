@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -243,7 +244,7 @@ func TestDashboardRoutesAndStatusCodes(t *testing.T) {
 		Offer:         pair.offer,
 		Devices:       pair.devices,
 	}
-	handler := NewDashboard(pair, func(context.Context) contract.Status { return status }, testAssets())
+	handler := NewDashboard(pair, func(context.Context) contract.Status { return status }, noOpen, noClose, testAssets())
 
 	t.Run("GET / serves the dashboard page", func(t *testing.T) {
 		rec := doDashboard(handler, http.MethodGet, "/", false, nil)
@@ -294,7 +295,7 @@ func TestDashboardRoutesAndStatusCodes(t *testing.T) {
 func TestDashboardForeignHost(t *testing.T) {
 	t.Parallel()
 
-	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
+	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, noOpen, noClose, testAssets())
 	for _, host := range []string{"evil.example:8091", "192.168.0.10:8091", "example.com"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
 		req.Host = host
@@ -309,7 +310,7 @@ func TestDashboardForeignHost(t *testing.T) {
 func TestDashboardLoopbackHosts(t *testing.T) {
 	t.Parallel()
 
-	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{Title: "ok"} }, testAssets())
+	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{Title: "ok"} }, noOpen, noClose, testAssets())
 	for _, host := range []string{"127.0.0.1:8091", "localhost:8091", "[::1]:8091", "127.0.0.1"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
 		req.Host = host
@@ -324,7 +325,7 @@ func TestDashboardLoopbackHosts(t *testing.T) {
 func TestDashboardWriteHeaderRequired(t *testing.T) {
 	t.Parallel()
 
-	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
+	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, noOpen, noClose, testAssets())
 	rec := doDashboard(handler, http.MethodPost, "/api/offer", false, nil)
 	assertError(t, rec, http.StatusForbidden, "forbidden")
 
@@ -387,7 +388,7 @@ func TestErrorMapping(t *testing.T) {
 			pair.newOfferErr = tc.err
 			pair.revokeErr = tc.err
 			phone := NewPhone(playback, library, &fakeNavigator{err: tc.err}, pair, func(bool) error { return tc.err }, testAssets())
-			dash := NewDashboard(pair, func(context.Context) contract.Status { return contract.Status{} }, testAssets())
+			dash := NewDashboard(pair, func(context.Context) contract.Status { return contract.Status{} }, func(bool) error { return tc.err }, func() error { return tc.err }, testAssets())
 
 			assertError(t, doPhone(phone, http.MethodPost, "/api/pair", "", jsonBody(contract.PairRequest{Code: "1", Name: "n"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodGet, "/api/state", "good-token", nil), tc.status, tc.msg)
@@ -403,6 +404,8 @@ func TestErrorMapping(t *testing.T) {
 			assertError(t, doPhone(phone, http.MethodPost, "/api/play", "good-token", jsonBody(contract.PlayRequest{VideoID: "v1"})), tc.status, tc.msg)
 			assertError(t, doPhone(phone, http.MethodPost, "/api/step", "good-token", jsonBody(contract.StepRequest{Delta: 1})), tc.status, tc.msg)
 			assertError(t, doDashboard(dash, http.MethodPost, "/api/offer", true, nil), tc.status, tc.msg)
+			assertError(t, doDashboard(dash, http.MethodPost, "/api/open", true, jsonBody(contract.OpenRequest{})), tc.status, tc.msg)
+			assertError(t, doDashboard(dash, http.MethodPost, "/api/close", true, nil), tc.status, tc.msg)
 			assertError(t, doDashboard(dash, http.MethodDelete, "/api/devices/dev-1", true, nil), tc.status, tc.msg)
 
 			if tc.status == http.StatusInternalServerError {
@@ -502,11 +505,35 @@ func TestOpenStremio(t *testing.T) {
 	}
 }
 
+func TestDashboardOpensAndClosesStremio(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	open := func(restart bool) error { calls = append(calls, fmt.Sprintf("open %v", restart)); return nil }
+	closeStremio := func() error { calls = append(calls, "close"); return nil }
+	status := func(context.Context) contract.Status { return contract.Status{} }
+	dash := NewDashboard(newFakePairing(), status, open, closeStremio, testAssets())
+
+	for _, path := range []string{"/api/open", "/api/close"} {
+		if rec := doDashboard(dash, http.MethodPost, path, false, jsonBody(contract.OpenRequest{})); rec.Code != http.StatusForbidden {
+			t.Errorf("%s from another site: %d", path, rec.Code)
+		}
+	}
+	doDashboard(dash, http.MethodPost, "/api/open", true, jsonBody(contract.OpenRequest{Restart: true}))
+	doDashboard(dash, http.MethodPost, "/api/close", true, nil)
+	if got := strings.Join(calls, ","); got != "open true,close" {
+		t.Fatalf("calls = %s", got)
+	}
+	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
+	if rec := doPhone(phone, http.MethodPost, "/api/close", "good-token", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("close on the phone port: %d", rec.Code)
+	}
+}
+
 func TestSecurityHeadersAndNoCORS(t *testing.T) {
 	t.Parallel()
 
 	phone := NewPhone(&fakePlayback{}, &fakeLibrary{}, &fakeNavigator{}, newFakePairing(), noOpen, testAssets())
-	dash := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
+	dash := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, noOpen, noClose, testAssets())
 
 	page := doPhone(phone, http.MethodGet, "/", "", nil)
 	assertPageHeaders(t, page)
@@ -534,7 +561,7 @@ func TestMissingStreamsVideoIsInvalid(t *testing.T) {
 func TestDashboardRevokeNotFound(t *testing.T) {
 	t.Parallel()
 
-	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, testAssets())
+	handler := NewDashboard(newFakePairing(), func(context.Context) contract.Status { return contract.Status{} }, noOpen, noClose, testAssets())
 	rec := doDashboard(handler, http.MethodDelete, "/api/devices/missing", true, nil)
 	assertError(t, rec, http.StatusNotFound, contract.ErrNotFound.Error())
 }

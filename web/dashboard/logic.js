@@ -79,9 +79,9 @@ export function playerStatusMessage(player, title) {
   const t = typeof title === "string" ? title.trim() : "";
   switch (player) {
     case "offline":
-      return "Stremio is closed. Start Stremio Remote again to open it.";
+      return "Stremio is closed.";
     case "restartNeeded":
-      return "Stremio was opened without remote control. Exit it from its tray icon, then start Stremio Remote again, or restart it from the phone.";
+      return "Stremio was opened from its own icon, so it cannot be controlled. Restart it here to fix that.";
     case "idle":
       return "Idle";
     case "playing":
@@ -91,6 +91,20 @@ export function playerStatusMessage(player, title) {
     default:
       return player ? String(player) : "Unknown";
   }
+}
+
+/**
+ * What the buttons under the player status do. An empty label hides the open button.
+ * @param {string} player
+ */
+export function playerActions(player) {
+  return {
+    openLabel: { offline: "Open Stremio", restartNeeded: "Restart Stremio" }[player] ?? "",
+    restart: player === "restartNeeded",
+    canClose: player !== "offline",
+    // Without remote control there is no way to know whether something plays.
+    mayInterrupt: player === "playing" || player === "paused" || player === "restartNeeded",
+  };
 }
 
 /**
@@ -116,8 +130,41 @@ export function offerFingerprint(offer) {
 }
 
 /**
+ * Address, connection type and hardware address of a device, as far as they are known.
+ * @param {string} [ip]
+ * @param {string} [mac]
+ */
+export function networkLine(ip, mac) {
+  if (!ip) {
+    return "Address known after the next connection";
+  }
+  const [a, b] = ip.split(".").map(Number);
+  let network = "Local network";
+  if (a === 127) {
+    network = "This PC";
+  } else if (a === 100 && b >= 64 && b < 128) {
+    network = "Tailscale";
+  }
+  return [ip, network, mac && `MAC ${mac}`].filter(Boolean).join(" · ");
+}
+
+/**
+ * Addresses behind the port numbers. The Stremio one only answers while Stremio is controllable.
+ * @param {{ player: string, dashboardPort: number, debugPort: number, offer?: { link?: string } }} status
+ */
+export function portLinks(status) {
+  const controllable = !["offline", "restartNeeded"].includes(status.player);
+  return {
+    // Without the "#pair=" part: that code works once and belongs to a new phone.
+    phone: (status.offer?.link ?? "").split("#")[0],
+    dashboard: `http://127.0.0.1:${status.dashboardPort}/`,
+    debug: controllable ? `http://127.0.0.1:${status.debugPort}/json` : "",
+  };
+}
+
+/**
  * Display rows for the device list (order: most recently seen first).
- * @param {Array<{ id: string, name: string, lastSeen: string }>} devices
+ * @param {Array<{ id: string, name: string, lastSeen: string, ip?: string, mac?: string }>} devices
  * @param {number} nowMs
  */
 export function buildDeviceList(devices, nowMs) {
@@ -129,6 +176,7 @@ export function buildDeviceList(devices, nowMs) {
     name: d.name,
     lastSeenIso: d.lastSeen,
     lastSeenText: formatLastSeen(d.lastSeen, nowMs),
+    networkLine: networkLine(d.ip, d.mac),
     lastSeenLine: `Last seen ${formatLastSeen(d.lastSeen, nowMs)}`,
   }));
   rows.sort((a, b) => {

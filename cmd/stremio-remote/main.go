@@ -142,8 +142,17 @@ func run(ctx context.Context, quit context.CancelCauseFunc, host string) (err er
 		}
 		return err
 	}
+	closeStremio := func() error {
+		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+		if err := launcher.Close(ctx); err != nil {
+			log.Print(err)
+			return contract.ErrUnavailable
+		}
+		return nil
+	}
 	phoneServer := newServer(server.NewPhone(player, library.New(page), navigator.New(page, page), pair, open, phone.Files))
-	dashboardServer := newServer(server.NewDashboard(pair, status.report, dashboard.Files))
+	dashboardServer := newServer(server.NewDashboard(pair, status.report, open, closeStremio, dashboard.Files))
 	failed := make(chan error, 2)
 	go func() { failed <- phoneServer.Serve(phoneListener) }()
 	go func() { failed <- dashboardServer.Serve(dashboardListener) }()

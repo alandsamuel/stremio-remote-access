@@ -54,7 +54,7 @@ func Status(ctx context.Context, debugAddr string) (portUp, processIsRunning boo
 	return portUp, processIsRunning, nil
 }
 
-// ensuring keeps two requests from starting Stremio twice, or ending the one just started.
+// ensuring lets one request at a time start or end Stremio.
 var ensuring sync.Mutex
 
 // Ensure makes the debug port reachable: it starts exePath and waits until the
@@ -91,6 +91,13 @@ func Ensure(ctx context.Context, exePath, debugAddr string, restart bool) error 
 		return err
 	}
 	return waitPort(ctx, addr)
+}
+
+// Close ends Stremio, however it was opened. It is no error when Stremio is not running.
+func Close(ctx context.Context) error {
+	ensuring.Lock()
+	defer ensuring.Unlock()
+	return stopProcess(ctx)
 }
 
 func waitPort(ctx context.Context, addr string) error {

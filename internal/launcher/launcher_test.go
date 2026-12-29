@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,23 @@ func TestEnsureStopError(t *testing.T) {
 	err := Ensure(context.Background(), `C:\Stremio\stremio-shell-ng.exe`, "127.0.0.1:19222", true)
 	if err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("got %v, want stop error", err)
+	}
+}
+
+func TestKill(t *testing.T) {
+	cmd := exec.Command("ping", "-n", "30", "127.0.0.1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	id := uint32(cmd.Process.Pid)
+	if err := kill(id); err != nil {
+		_ = cmd.Process.Kill()
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	// Stremio may exit by itself just before it is ended.
+	if err := kill(id); err != nil {
+		t.Fatalf("already gone: %v", err)
 	}
 }
 

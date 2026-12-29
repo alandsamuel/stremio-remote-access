@@ -34,6 +34,8 @@ type Record struct {
 	TokenHash string    `json:"tokenHash"`
 	PairedAt  time.Time `json:"pairedAt"`
 	LastSeen  time.Time `json:"lastSeen"`
+	IP        string    `json:"ip,omitempty"`
+	MAC       string    `json:"mac,omitempty"`
 }
 
 type fileData struct {
