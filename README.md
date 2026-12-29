@@ -9,6 +9,10 @@ Control Stremio on a Windows PC from the browser on your phone. It is one small 
 - **D-pad:** move around the Stremio window like with a TV remote
 - **Open or restart Stremio** on the PC from the phone
 
+| Playing | Navigate | Search |
+|---|---|---|
+| <img src="docs/playing.png" alt="Phone page with the playing title, seek bar, playback buttons and volume" width="250"> | <img src="docs/navigate.png" alt="Phone page with a d-pad, OK, Back and Home" width="250"> | <img src="docs/search.png" alt="Phone page with search results for movies and series" width="250"> |
+
 ## Get started
 
 1. Download `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. It is not signed, so Windows may warn about an unknown publisher.
@@ -31,6 +35,8 @@ A phone pairs once and stays paired. Each QR code and PIN works for one phone an
 | **Navigate** | D-pad for the Stremio window. While a video is open, the arrows do what the arrow keys do in Stremio's player |
 | **Search** | Finds something to play |
 
+The light next to the title is green when Stremio responds, grey when the phone cannot reach the PC, and red when the PC answers but Stremio does not.
+
 ### Tray icon
 
 Click it to open the dashboard, restart the remote or quit it. Quitting leaves Stremio open. If you don't see the icon, look behind the **^** arrow next to the clock.
@@ -38,6 +44,8 @@ Click it to open the dashboard, restart the remote or quit it. Quitting leaves S
 ### Dashboard
 
 <http://127.0.0.1:8091>, on the PC only. It shows the player status, the pairing code, the ports and the paired phones with their address. You can open, restart or close Stremio and revoke phones here.
+
+<img src="docs/dashboard.png" alt="Dashboard with the player status, QR code and PIN, ports and paired devices" width="600">
 
 A MAC address only appears for phones on the same local network, and phones often use a random one.
 
