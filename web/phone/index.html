@@ -12,7 +12,10 @@
     <header class="top-bar">
       <button type="button" class="icon-btn back-btn hidden" id="btn-back" aria-label="Back">←</button>
       <h1 class="screen-title" id="screen-title">Stremio Remote</h1>
-      <p class="now-title hidden" id="now-title"></p>
+      <div class="now-playing hidden" id="now-playing">
+        <span class="connection" id="connection" role="img" aria-label="No connection"></span>
+        <p class="now-title" id="now-title">Connecting…</p>
+      </div>
     </header>
 
     <div class="banner hidden" id="banner" role="alert">
@@ -61,10 +64,10 @@
         <div class="volume-block">
           <label class="volume-label" for="volume-slider">Volume (100 = normal)</label>
           <input type="range" id="volume-slider" min="0" max="200" value="100" step="1">
-          <div class="button-row">
+          <div class="button-row volume-row">
             <button type="button" class="chip-btn" id="btn-vol-down" aria-label="Volume down 5" disabled>−5</button>
-            <button type="button" class="chip-btn" id="btn-vol-up" aria-label="Volume up 5" disabled>+5</button>
             <button type="button" class="chip-btn" id="btn-mute" aria-pressed="false">Mute</button>
+            <button type="button" class="chip-btn" id="btn-vol-up" aria-label="Volume up 5" disabled>+5</button>
             <button type="button" class="chip-btn" id="btn-fullscreen" aria-pressed="false">Fullscreen</button>
           </div>
         </div>

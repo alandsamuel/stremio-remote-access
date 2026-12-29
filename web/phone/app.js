@@ -11,6 +11,8 @@ import {
 
 const TOKEN_KEY = 'stremio-remote-token';
 const POLL_MS = 1000;
+/** A phone that lost its network can wait a minute for an answer. Give up sooner and ask again. */
+const STATE_TIMEOUT_MS = 8000;
 const KEY_REPEAT_DELAY_MS = 400;
 const KEY_REPEAT_MS = 100;
 
@@ -28,7 +30,9 @@ const els = {
   btnOpen: $('btn-open'),
   busy: $('busy'),
   screenTitle: $('screen-title'),
+  nowPlaying: $('now-playing'),
   nowTitle: $('now-title'),
+  connection: $('connection'),
   btnBack: $('btn-back'),
   views: {
     pair: $('view-pair'),
@@ -163,7 +167,7 @@ function showView(id, push = true) {
   }
   const onPlay = id === 'play';
   els.screenTitle.classList.toggle('hidden', onPlay);
-  els.nowTitle.classList.toggle('hidden', !onPlay);
+  els.nowPlaying.classList.toggle('hidden', !onPlay);
   els.btnBack.classList.toggle('hidden', id === 'pair' || TAB_VIEWS.includes(id));
   els.tabs.classList.toggle('hidden', id === 'pair');
   const tab = TAB_VIEWS.includes(id) ? id : stack[0];
@@ -217,7 +221,7 @@ function apiError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-async function api(path, body) {
+async function api(path, body, timeoutMs) {
   const sentToken = token;
   const headers = {};
   if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
@@ -228,6 +232,7 @@ async function api(path, body) {
       method: body ? 'POST' : 'GET',
       headers,
       body: body && JSON.stringify(body),
+      signal: timeoutMs && AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw apiError(0, 'PC is not reachable. Is Stremio Remote running, and is this phone on the same network?');
@@ -248,6 +253,7 @@ const command = (name, value) => api('/api/command', { name, value });
 
 function startPolling() {
   if (pollTimer || document.hidden || !token) return;
+  showConnection('none');
   pollTimer = setInterval(tickState, POLL_MS);
   tickState();
   startJobPoll();
@@ -276,13 +282,28 @@ async function refreshState() {
 async function fetchState() {
   if (!token || document.hidden) return;
   await attempt(async () => {
-    lastState = await api('/api/state');
+    try {
+      lastState = await api('/api/state', undefined, STATE_TIMEOUT_MS);
+    } catch (e) {
+      // Any answer means the PC is there, so the problem is behind it.
+      showConnection(e.status ? 'error' : 'none');
+      throw e;
+    }
+    showConnection('ok');
     restartNeeded = false;
     if (!els.btnOpen.classList.contains('hidden')) clearBanner();
     renderState(lastState);
     if (view === 'tracks') renderTracks();
     refreshEpisodeNav(lastState.videoId);
   });
+}
+
+const CONNECTION_LABELS = { ok: 'Connected', none: 'No connection', error: 'Stremio has a problem' };
+
+/** @param {'ok'|'none'|'error'} status */
+function showConnection(status) {
+  els.connection.dataset.status = status;
+  els.connection.setAttribute('aria-label', CONNECTION_LABELS[status]);
 }
 
 /** Asks for previous/next only when the video changed. Temporary errors retry on the next poll. */
