@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -26,6 +27,7 @@ import (
 	"stremio-remote/internal/pairing"
 	"stremio-remote/internal/playback"
 	"stremio-remote/internal/server"
+	"stremio-remote/internal/tray"
 	"stremio-remote/web/dashboard"
 	"stremio-remote/web/phone"
 )
@@ -39,17 +41,35 @@ const (
 	logFileName     = "remote.log"
 )
 
+// errRestart ends the program to start it again, which also reads the settings again.
+var errRestart = errors.New("restart")
+
 func main() {
 	host := flag.String("host", "", "address phones use to reach this PC (default: detected)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *host); err != nil {
+	ctx, quit := context.WithCancelCause(ctx)
+	defer quit(nil)
+	err := run(ctx, quit, *host)
+	if errors.Is(context.Cause(ctx), errRestart) {
+		err = startAgain()
+	}
+	if err != nil {
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, host string) (err error) {
+// startAgain runs after everything is closed, because a second program next to this one would find the ports taken.
+func startAgain() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return exec.Command(exe, os.Args[1:]...).Start()
+}
+
+func run(ctx context.Context, quit context.CancelCauseFunc, host string) (err error) {
 	path, err := config.DefaultPath()
 	if err != nil {
 		return err
@@ -83,6 +103,9 @@ func run(ctx context.Context, host string) (err error) {
 		return fmt.Errorf("phone port: %w", err)
 	}
 	defer phoneListener.Close()
+
+	closeTray := showTray(ctx, quit, "http://"+loopback(settings.DashboardPort))
+	defer closeTray()
 
 	// ponytail: the address is detected once. Restart the program after the PC gets a new one.
 	if host == "" {
@@ -140,6 +163,41 @@ func run(ctx context.Context, host string) (err error) {
 	_ = phoneServer.Shutdown(shutdown)
 	_ = dashboardServer.Shutdown(shutdown)
 	return err
+}
+
+// showTray adds the tray icon. The returned function removes it, or Windows would keep showing it.
+func showTray(ctx context.Context, quit context.CancelCauseFunc, dashboardURL string) (closeTray func()) {
+	items := []tray.Item{
+		{Label: "Open Stremio Remote", Action: func() {
+			if err := openBrowser(dashboardURL); err != nil {
+				log.Printf("open dashboard: %v", err)
+			}
+		}},
+		{},
+		{Label: "Restart", Action: func() { quit(errRestart) }},
+		{Label: "Quit", Action: func() { quit(nil) }},
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		if err := tray.Run(ctx, "Stremio Remote", items); err != nil {
+			log.Print(err)
+		}
+	}()
+	return func() {
+		cancel()
+		<-closed
+	}
+}
+
+// openBrowser uses a helper process, because ShellExecute would keep about 15 MB of Windows code loaded in this one.
+func openBrowser(url string) error {
+	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 func openStremio(ctx context.Context, exePath, debugAddr string, restart bool) error {

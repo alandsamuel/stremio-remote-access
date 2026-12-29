@@ -29,7 +29,7 @@ go build -trimpath -ldflags "-s -w -H windowsgui" -o stremio-remote.exe ./cmd/st
 
 Always open Stremio this way. If Stremio is closed or was opened normally, the phone shows a button to open or restart it. If the remote is already running, starting it again only opens Stremio.
 
-The remote has no window. To stop it, end `stremio-remote.exe` in Task Manager; Stremio stays open. Messages go to `%AppData%\stremio-remote\remote.log`.
+The remote runs as an icon in the system tray. Click it to open the dashboard, restart the remote or quit it; Stremio stays open. Windows may keep the icon behind the **^** arrow; drag it to the taskbar to always see it. Messages go to `%AppData%\stremio-remote\remote.log`.
 
 ### Start with Windows
 
@@ -39,7 +39,7 @@ On the phone, **Playing** controls the video, **Navigate** is the d-pad and **Se
 
 ## Settings
 
-`%AppData%\stremio-remote\config.json` holds the ports, the path to Stremio and the paired phones. Restart the remote after changing it.
+`%AppData%\stremio-remote\config.json` holds the ports, the path to Stremio and the paired phones. After changing it, choose **Restart** in the tray menu.
 
 If the link shows the wrong address, for example because of a VPN, set it yourself:
 
