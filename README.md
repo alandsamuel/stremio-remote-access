@@ -122,6 +122,10 @@ go test ./...
 node --test "internal/**/*.test.js" "web/**/*.test.mjs"
 ```
 
+## Support 
+
+https://saweria.co/goldiegaming | https://ko-fi.com/alandtiwa
+
 ## License
 
 [MIT](LICENSE)
