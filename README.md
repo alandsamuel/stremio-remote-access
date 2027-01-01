@@ -15,6 +15,11 @@ This is an unofficial project. It is not made, endorsed or supported by Stremio.
 |---|---|---|
 | <img src="docs/playing.png" alt="Phone page with the playing title, seek bar, playback buttons and volume" width="250"> | <img src="docs/navigate.png" alt="Phone page with a d-pad, OK, Back and Home" width="250"> | <img src="docs/search.png" alt="Phone page with search results for movies and series" width="250"> |
 
+## When it helps
+
+- **Watching from the bed or sofa:** the PC is across the room, and you want to pause, turn the volume down or start the next episode without getting up.
+- **A media PC in the living room:** the PC is connected to the TV, and your phone replaces the keyboard and mouse.
+
 ## Get started
 
 1. Install it with winget, in a terminal:
