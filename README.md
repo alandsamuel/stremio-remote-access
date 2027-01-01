@@ -19,6 +19,9 @@ This is an unofficial project. It is not made, endorsed or supported by Stremio.
 
 - **Watching from the bed or sofa:** the PC is across the room, and you want to pause, turn the volume down or start the next episode without getting up.
 - **A media PC in the living room:** the PC is connected to the TV, and your phone replaces the keyboard and mouse.
+- **Watching with others:** everyone can pair their own phone, so anyone can pause or pick the next episode.
+- **Wrong subtitles or audio:** switch tracks from your phone in the middle of a movie, without opening menus over the video.
+- **Finding something to watch:** search with your phone's keyboard instead of typing on a PC across the room.
 
 ## Get started
 
