@@ -17,13 +17,30 @@ This is an unofficial project. It is not made, endorsed or supported by Stremio.
 
 ## Get started
 
-1. Download `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. It is not signed, so Windows may warn about an unknown publisher.
+1. Install it with winget, in a terminal:
+
+   ```
+   winget install alandsamuel.StremioRemote
+   ```
+
+   Or download `stremio-remote.exe` from the [latest release](https://github.com/alandsamuel/stremio-remote-access/releases/latest) and keep it in a folder of its own. Either way, the program is not signed, so Windows may warn about an unknown publisher.
 2. If Stremio is running, exit it from its tray icon. Closing its window only hides it.
-3. Start `stremio-remote.exe`. It adds an icon to the system tray and opens Stremio.
+3. Start it: open a new terminal and run `stremio-remote`, or open the file you downloaded. It adds an icon to the system tray and opens Stremio.
 4. If Windows Firewall asks, allow access on **private networks**.
 5. Click the tray icon, choose **Open Stremio Remote** and scan the QR code with your phone. Or open the phone link shown under **Ports** and type the PIN.
 
 A phone pairs once and stays paired. Each QR code and PIN works for one phone and expires after 5 minutes.
+
+### Update or uninstall
+
+Choose **Quit** in the tray menu first. Paired phones stay paired after an update.
+
+| Installed with | Update | Uninstall |
+|---|---|---|
+| winget | `winget upgrade alandsamuel.StremioRemote` | Turn off **Start with Windows**, quit, then `winget uninstall alandsamuel.StremioRemote` |
+| Download | Replace `stremio-remote.exe` | Turn off **Start with Windows**, quit, then delete the file |
+
+Settings and paired phones stay in `%AppData%\stremio-remote`. Delete that folder to remove them too.
 
 ## Everyday use
 
